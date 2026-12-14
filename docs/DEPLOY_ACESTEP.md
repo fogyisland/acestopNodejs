@@ -76,6 +76,38 @@ powershell -ExecutionPolicy ByPass -File scripts\start-python-backend.ps1
 > 仓库里只放**配置模板与脚本**（`config/`、`scripts/`），不放大文件：
 > 虚拟环境约 6 GB、模型约 11 GB、uv 缓存约 8 GB，都由上面的脚本按需下载。
 
+### 3.1.1 预下载与离线安装
+
+内网、或者想在多台机器上部署同一套环境时，可以先在有网机器上**预下载**依赖与模型，
+再拷到目标机器离线安装：
+
+```powershell
+# 有网机器：依赖缓存 + 模型文件都备到 .acestep-py/prefetch
+powershell -ExecutionPolicy ByPass -File scripts\prefetch-python-backend.ps1
+
+# 想打成一个包方便传输
+powershell -ExecutionPolicy ByPass -File scripts\prefetch-python-backend.ps1 -Package acestep-prefetch.tar.gz
+```
+
+产物：
+
+```
+.acestep-py/prefetch/
+├── uv-cache/    所有 Python 依赖的 wheel 缓存（约 8 GB）
+└── models/      模型文件（约 11 GB）
+```
+
+拷到目标机器后离线安装：
+
+```powershell
+powershell -ExecutionPolicy ByPass -File scripts\setup-python-backend.ps1 `
+  -Offline `
+  -CacheDir D:\prefetch\uv-cache `
+  -ModelsDir D:\prefetch\models
+```
+
+Linux / macOS 用同名脚本的 `.sh` 版本，参数一致（`--offline`、`--cache-dir`、`--models-dir`）。
+
 ## 3. 按显存选择模型
 
 摘自官方 README 的建议，平台会自动适配：

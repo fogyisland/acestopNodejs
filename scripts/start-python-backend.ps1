@@ -1,4 +1,4 @@
-# 启动本地 Python 推理服务（acestep-api）
+﻿# 启动本地 Python 推理服务（acestep-api）
 #
 # 用法：
 #   powershell -ExecutionPolicy ByPass -File scripts/start-python-backend.ps1

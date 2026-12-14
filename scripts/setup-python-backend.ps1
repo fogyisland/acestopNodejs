@@ -1,20 +1,27 @@
-<#
+﻿<#
 .SYNOPSIS
   在项目目录里准备官方 Python 推理服务（acestep-api）。
 
 .DESCRIPTION
-  做四件事：克隆官方仓库 → 装依赖（uv）→ 下载模型 → 写好 .env。
+  做四件事：克隆官方仓库 → 装依赖（uv）→ 准备模型 → 写好 .env。
   完成后用 scripts\start-python-backend.ps1 启动服务。
+
+  离线安装：依赖与模型先用 scripts\prefetch-python-backend.ps1 预下载好，
+  拷贝到目标机器后用 -Offline -CacheDir -ModelsDir 安装。
 
 .EXAMPLE
   powershell -ExecutionPolicy ByPass -File scripts\setup-python-backend.ps1
 
 .EXAMPLE
-  powershell -ExecutionPolicy ByPass -File scripts\setup-python-backend.ps1 -Update
+  powershell -ExecutionPolicy ByPass -File scripts\setup-python-backend.ps1 -Offline -CacheDir D:\prefetch\uv-cache -ModelsDir D:\prefetch\models
 #>
 [CmdletBinding()]
 param(
-    [switch] $Update
+    [switch] $Update,
+    [switch] $Offline,
+    [string] $CacheDir = '',
+    [string] $ModelsDir = '',
+    [switch] $SkipModels
 )
 
 $ErrorActionPreference = 'Stop'
@@ -26,7 +33,8 @@ $upstream = 'https://github.com/ACE-Step/ACE-Step-1.5.git'
 $pythonVersion = '3.12'
 $lmModel = 'acestep-5Hz-lm-0.6B'
 
-$env:UV_CACHE_DIR = Join-Path $workDir 'uv-cache'
+if ([string]::IsNullOrWhiteSpace($CacheDir)) { $CacheDir = Join-Path $workDir 'uv-cache' }
+$env:UV_CACHE_DIR = $CacheDir
 
 Write-Host '==> 检查 uv'
 try {
@@ -75,15 +83,35 @@ try {
     }
 
     Write-Host '==> 安装依赖（uv sync）'
-    & uv sync --python $pythonVersion
+    if ($Offline) {
+        if (-not (Test-Path $CacheDir)) {
+            Write-Host "错误：离线安装需要 -CacheDir 指向已有的 uv 缓存（当前：$CacheDir）" -ForegroundColor Red
+            exit 1
+        }
+        & uv sync --offline --python $pythonVersion
+    } else {
+        & uv sync --python $pythonVersion
+    }
     if ($LASTEXITCODE -ne 0) { Write-Host '依赖安装失败' -ForegroundColor Red; exit 1 }
 
-    Write-Host '==> 下载模型（turbo + 0.6B 语言模型）'
-    New-Item -ItemType Directory -Force -Path (Join-Path $repoDir 'checkpoints') | Out-Null
-    & uv run acestep-download --dir checkpoints
-    if ($LASTEXITCODE -ne 0) { Write-Host '模型下载失败' -ForegroundColor Red; exit 1 }
-    & uv run acestep-download --model $lmModel --dir checkpoints
-    if ($LASTEXITCODE -ne 0) { Write-Host '语言模型下载失败' -ForegroundColor Red; exit 1 }
+    if (-not $SkipModels) {
+        $checkpointDir = Join-Path $repoDir 'checkpoints'
+        if (-not [string]::IsNullOrWhiteSpace($ModelsDir) -and (Test-Path $ModelsDir)) {
+            Write-Host "==> 从本地复制模型：$ModelsDir"
+            New-Item -ItemType Directory -Force -Path $checkpointDir | Out-Null
+            Copy-Item -Path (Join-Path $ModelsDir '*') -Destination $checkpointDir -Recurse -Force
+        } elseif ($Offline) {
+            Write-Host '错误：离线安装需要 -ModelsDir 指向已有的模型目录' -ForegroundColor Red
+            exit 1
+        } else {
+            Write-Host "==> 下载模型（turbo + $lmModel）"
+            New-Item -ItemType Directory -Force -Path $checkpointDir | Out-Null
+            & uv run acestep-download --dir $checkpointDir
+            if ($LASTEXITCODE -ne 0) { Write-Host '模型下载失败' -ForegroundColor Red; exit 1 }
+            & uv run acestep-download --model $lmModel --dir $checkpointDir
+            if ($LASTEXITCODE -ne 0) { Write-Host '语言模型下载失败' -ForegroundColor Red; exit 1 }
+        }
+    }
 
     Write-Host '==> 写入 .env'
     $envTarget = Join-Path $repoDir '.env'
@@ -104,5 +132,5 @@ Write-Host "  源码目录   $repoDir"
 Write-Host "  模型目录   $repoDir\checkpoints"
 Write-Host "  配置文件   $repoDir\.env"
 Write-Host ''
-Write-Host "启动：powershell -ExecutionPolicy ByPass -File scripts\start-python-backend.ps1"
-Write-Host "然后把平台 .env 的 INFERENCE_BACKEND 设成 python，ACESTEP_BASE_URL 指向服务地址。"
+Write-Host '启动：powershell -ExecutionPolicy ByPass -File scripts\start-python-backend.ps1'
+Write-Host '然后把平台 .env 的 INFERENCE_BACKEND 设成 python，ACESTEP_BASE_URL 指向服务地址。'
