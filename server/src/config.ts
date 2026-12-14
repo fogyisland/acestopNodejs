@@ -79,6 +79,9 @@ const envSchema = z
     PYTHON_COMMAND: z.preprocess(emptyToUndefined, z.string().min(1).default('uv')),
     PYTHON_ARGS: z.preprocess(emptyToUndefined, z.string().default('run acestep-api')),
     PYTHON_WORKDIR: z.preprocess(emptyToUndefined, z.string().min(1).default('.acestep-py/ACE-Step-1.5')),
+    // 托管启动时给 uv 用的缓存目录：装依赖时用的是项目内的缓存，
+    // 这里保持一致，离线机器上 uv 也不需要再去默认缓存目录找包
+    PYTHON_UV_CACHE_DIR: z.preprocess(emptyToUndefined, z.string().default('.acestep-py/uv-cache')),
     PYTHON_READY_TIMEOUT_MS: z.preprocess(
       emptyToUndefined,
       z.coerce.number().int().min(1000).max(3_600_000).default(600_000),
@@ -165,6 +168,8 @@ export interface PythonManagedConfig {
   args: string[];
   workDir: string;
   readyTimeoutMs: number;
+  /** 托管启动时给 uv 用的缓存目录；空字符串表示沿用环境变量 */
+  uvCacheDir: string;
 }
 
 export interface AppConfig {
@@ -244,6 +249,7 @@ export function loadConfig(environment: NodeJS.ProcessEnv = process.env): AppCon
       args: env.PYTHON_ARGS.split(/\s+/).filter((argument) => argument.length > 0),
       workDir: resolveFromRoot(env.PYTHON_WORKDIR),
       readyTimeoutMs: env.PYTHON_READY_TIMEOUT_MS,
+      uvCacheDir: env.PYTHON_UV_CACHE_DIR ? resolveFromRoot(env.PYTHON_UV_CACHE_DIR) : '',
     },
     cloud: {
       baseUrl: env.CLOUD_LLM_BASE_URL,

@@ -100,15 +100,28 @@ else
 fi
 
 echo "==> 生成配置文件 .env"
-node scripts/write-env.mjs \
-  --out .env \
-  --template .env.example \
-  --port "$PORT" \
-  --host "$HOST" \
-  --backend "$BACKEND" \
-  --cpp-port "$CPP_PORT" \
-  --python-port "$PYTHON_PORT" \
+# uv 可能不在服务的 PATH 里，写绝对路径，托管启动才拉得起来
+UV_COMMAND="$(command -v uv || true)"
+
+ENV_ARGS=(
+  --out .env
+  --template .env.example
+  --port "$PORT"
+  --host "$HOST"
+  --backend "$BACKEND"
+  --cpp-port "$CPP_PORT"
+  --python-port "$PYTHON_PORT"
   --data-dir "$DATA_DIR"
+)
+# 托管模式只在「装了推理环境」时打开：平台自己拉起 acestep-api，整套一条命令跑起来
+if [[ "$SETUP_BACKEND" == "true" && "$BACKEND" == "python" ]]; then
+  ENV_ARGS+=(--python-managed true)
+fi
+if [[ -n "$UV_COMMAND" ]]; then
+  ENV_ARGS+=(--python-command "$UV_COMMAND")
+fi
+
+node scripts/write-env.mjs "${ENV_ARGS[@]}"
 
 if [[ "$WITH_VERIFY" == "true" ]]; then
   echo "==> 质量门禁（npm run verify）"

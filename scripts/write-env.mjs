@@ -84,6 +84,10 @@ function main() {
   put('CPP_SERVER_PORT', args.get('cpp-port'));
   put('ACESTEP_BASE_URL', args.get('python-port') ? `http://127.0.0.1:${args.get('python-port')}` : undefined);
   put('DATA_DIR', args.get('data-dir'));
+  // 托管模式：平台自己拉起 acestep-api，装好后一条命令就能整套跑起来
+  put('PYTHON_MANAGED', args.get('python-managed'));
+  // 用 uv 的绝对路径，服务启动时不依赖 PATH 里有没有 uv
+  put('PYTHON_COMMAND', args.get('python-command'));
 
   if (!existsSync(envFile)) {
     if (!existsSync(template)) {

@@ -65,15 +65,24 @@ if ($SkipInstall) {
 }
 
 Write-Host '==> 生成配置文件 .env'
-& node (Join-Path $scriptDir 'write-env.mjs') `
-    --out '.env' `
-    --template '.env.example' `
-    --port $Port `
-    --host $Host_ `
-    --backend $Backend `
-    --cpp-port $CppPort `
-    --python-port $PythonPort `
-    --data-dir $DataDir
+# uv 可能不在服务的 PATH 里，写绝对路径，托管启动才拉得起来
+$uvResolved = (Get-Command uv -ErrorAction SilentlyContinue | Select-Object -First 1)
+
+$envArgs = @(
+    '--out', '.env',
+    '--template', '.env.example',
+    '--port', "$Port",
+    '--host', $Host_,
+    '--backend', $Backend,
+    '--cpp-port', "$CppPort",
+    '--python-port', "$PythonPort",
+    '--data-dir', $DataDir
+)
+# 托管模式只在「装了推理环境」时打开：平台自己拉起 acestep-api，整套一条命令跑起来
+if ($SetupBackend -and $Backend -eq 'python') { $envArgs += @('--python-managed', 'true') }
+if ($uvResolved) { $envArgs += @('--python-command', $uvResolved.Source) }
+
+& node (Join-Path $scriptDir 'write-env.mjs') @envArgs
 if ($LASTEXITCODE -ne 0) { Write-Host '配置生成失败' -ForegroundColor Red; exit 1 }
 
 if ($WithVerify) {

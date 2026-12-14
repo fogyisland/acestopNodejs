@@ -175,7 +175,13 @@ export async function createPythonBackend(
     },
     readyTimeoutMs: managed.readyTimeoutMs,
     logger,
-    env: { ACESTEP_API_PORT: String(effectivePort), ACESTEP_API_HOST: configuredUrl.hostname || '127.0.0.1' },
+    env: {
+      ACESTEP_API_PORT: String(effectivePort),
+      ACESTEP_API_HOST: configuredUrl.hostname || '127.0.0.1',
+      // 装依赖时用的是项目内的 uv 缓存，托管启动也用同一个：
+      // 离线机器上 uv 不需要再去默认缓存目录找包
+      ...(managed.uvCacheDir ? { UV_CACHE_DIR: managed.uvCacheDir } : {}),
+    },
   });
 
   // 端口变了就换一个客户端指向新地址
