@@ -188,6 +188,7 @@ export class CppBackend implements InferenceBackend {
         reachable: false,
         backend: 'cpp',
         error: { code: 'UPSTREAM_UNAVAILABLE', message: 'C++ 推理进程未就绪；下一次生成时会自动拉起并等待加载完成' },
+        address: this.client.baseUrl,
       };
     }
 
@@ -204,10 +205,16 @@ export class CppBackend implements InferenceBackend {
         llmInitialized: props.status.lm === 'ok',
         loadedModel: basename(props.cli.dit) || null,
         loadedLmModel: basename(props.cli.lm) || null,
+        address: this.client.baseUrl,
       };
     } catch (error) {
       const appError = toAppError(error);
-      return { reachable: false, backend: 'cpp', error: { code: appError.code, message: appError.message } };
+      return {
+        reachable: false,
+        backend: 'cpp',
+        error: { code: appError.code, message: appError.message },
+        address: this.client.baseUrl,
+      };
     }
   }
 

@@ -95,12 +95,16 @@ export interface BackendHealthOk {
   llmInitialized: boolean;
   loadedModel: string | null;
   loadedLmModel: string | null;
+  /** 推理服务地址，界面上用来显示"后端 API 在哪个端口" */
+  address: string | null;
 }
 
 export interface BackendHealthUnavailable {
   reachable: false;
   backend: 'python' | 'cpp';
   error: { code: string; message: string };
+  /** 推理服务地址（连不上时也要显示，方便排查） */
+  address: string | null;
 }
 
 export type BackendHealthResult = BackendHealthOk | BackendHealthUnavailable;

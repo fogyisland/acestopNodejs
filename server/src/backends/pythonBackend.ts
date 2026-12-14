@@ -104,10 +104,16 @@ export class PythonBackend implements InferenceBackend {
         llmInitialized: health.llm_initialized ?? false,
         loadedModel: health.loaded_model ?? null,
         loadedLmModel: health.loaded_lm_model ?? null,
+        address: this.client.baseUrl,
       };
     } catch (error) {
       const appError = toAppError(error);
-      return { reachable: false, backend: 'python', error: { code: appError.code, message: appError.message } };
+      return {
+        reachable: false,
+        backend: 'python',
+        error: { code: appError.code, message: appError.message },
+        address: this.client.baseUrl,
+      };
     }
   }
 

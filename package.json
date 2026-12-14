@@ -12,7 +12,7 @@
     "web"
   ],
   "scripts": {
-    "dev": "concurrently --kill-others-on-fail -n api,web -c yellow,green \"npm run dev --workspace server\" \"npm run dev --workspace web\"",
+    "dev": "node scripts/dev.mjs",
     "build": "npm run build --workspace server && npm run build --workspace web",
     "start": "npm run start --workspace server",
     "lint": "eslint .",
@@ -24,7 +24,6 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "concurrently": "^10.1.0",
     "eslint": "^10.16.0",
     "globals": "^17.15.0",
     "typescript": "~5.9.3",

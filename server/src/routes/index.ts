@@ -16,6 +16,8 @@ export interface ApiRouterDependencies {
   maxUploadBytes: number;
   lyricsService: LyricsService;
   cloudLlm: () => CloudLlmStatus;
+  /** 平台自己的监听地址 */
+  platformAddress: { host: string; port: number };
 }
 
 export function createApiRouter(dependencies: ApiRouterDependencies): Router {
@@ -26,6 +28,7 @@ export function createApiRouter(dependencies: ApiRouterDependencies): Router {
       backend: dependencies.backend,
       lyricsService: dependencies.lyricsService,
       cloudLlm: dependencies.cloudLlm,
+      platformAddress: dependencies.platformAddress,
     }),
   );  router.use(
     createExtendedRouter({

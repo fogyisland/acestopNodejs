@@ -226,11 +226,23 @@ npm run check:upstream
 
 # 4. 开发模式：网关 http://127.0.0.1:3001 ，界面 http://localhost:5173
 npm run dev
+# 指定端口：npm run dev -- --port 5180 --api-port 3111
 
 # 5. 生产模式：构建后由网关在同一端口提供界面与 API
 npm run build
 npm start
 # 打开 http://127.0.0.1:3001
+```
+
+开发模式启动时会打印各端口：
+
+```
+  ACE-Step 1.5 Node.js 平台 · 开发环境
+  ────────────────────────────────────────────
+  前端界面      http://localhost:5180
+  平台 API      http://127.0.0.1:3111
+  推理服务      http://127.0.0.1:8001   （后端：python）
+  ────────────────────────────────────────────
 ```
 
 **也可以用一键安装包**（Releases 里有打包好的压缩包，端口可配）：
@@ -399,7 +411,7 @@ C++ 后端其余参数（码率、VAE 分块、附加启动参数等）见 `.env
 
 | 命令 | 内容 |
 |---|---|
-| `npm run dev` | 同时起网关（3001）与前端（5173）开发服务器 |
+| `npm run dev` | 开发模式：网关 + 前端，端口可用 `--port` / `--api-port` 指定 |
 | `npm run build` | 构建网关与前端 |
 | `npm start` | 生产模式启动网关，同时提供前端静态文件 |
 | `npm run lint` | ESLint（server、web、scripts） |

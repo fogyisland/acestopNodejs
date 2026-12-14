@@ -137,6 +137,7 @@ export function createApp(dependencies: AppDependencies): Express {
         const view = cloudSettings.view();
         return { configured: view.configured, model: view.model };
       },
+      platformAddress: { host: config.host, port: config.port },
     }),
   );
   mountWebClient(app, config, logger);

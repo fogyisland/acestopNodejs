@@ -73,12 +73,20 @@ export interface UpstreamHealth {
   llmInitialized?: boolean;
   loadedModel?: string | null;
   loadedLmModel?: string | null;
+  /** 推理服务地址（含端口） */
+  address?: string | null;
   error?: { code: string; message: string };
 }
 
 export interface PlatformHealth {
   status: 'ok' | 'degraded';
-  platform: { service: string; uptimeSeconds: number };
+  platform: {
+    service: string;
+    uptimeSeconds: number;
+    /** 平台自己的监听地址（含端口） */
+    host?: string;
+    port?: number;
+  };
   upstream: UpstreamHealth;
   /** 云端大模型状态（不含密钥） */
   cloudLlm?: { configured: boolean; model: string };

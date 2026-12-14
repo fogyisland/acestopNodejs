@@ -90,6 +90,10 @@ export function ServicePanel({
   const upstream = health?.upstream;
   const currentBackend: InferenceBackendKind = upstream?.backend ?? 'python';
   const otherBackend: InferenceBackendKind = currentBackend === 'python' ? 'cpp' : 'python';
+  const platformAddress =
+    health?.platform.host !== undefined && health?.platform.port !== undefined
+      ? `http://${health.platform.host}:${health.platform.port}`
+      : null;
 
   const handleSwitchBackend = async (): Promise<void> => {
     setSwitchingBackend(otherBackend);
@@ -154,6 +158,8 @@ export function ServicePanel({
                 label="语言模型"
                 value={upstream.loadedLmModel ?? (upstream.llmInitialized === true ? '已加载' : '未加载')}
               />
+              <Readout label="平台 API" value={platformAddress ?? '本机'} />
+              <Readout label="推理服务" value={upstream.address ?? '本机'} />
               <Readout
                 label="云端模型"
                 value={

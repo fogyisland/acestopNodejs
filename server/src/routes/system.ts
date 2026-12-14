@@ -18,10 +18,17 @@ export interface SystemRouterDependencies {
   lyricsService: LyricsService;
   /** 每次请求都重新读取，界面改完设置立刻生效 */
   cloudLlm: () => CloudLlmStatus;
+  /** 平台自己的监听地址，界面上显示"平台 API 在哪个端口" */
+  platformAddress: { host: string; port: number };
 }
 
 /** 系统类接口：健康检查、模型、统计、润色、歌词扩展、随机示例，全部委托给推理后端 */
-export function createSystemRouter({ backend, lyricsService, cloudLlm }: SystemRouterDependencies): Router {
+export function createSystemRouter({
+  backend,
+  lyricsService,
+  cloudLlm,
+  platformAddress,
+}: SystemRouterDependencies): Router {
   const router = Router();
 
   router.get('/health/live', (_req, res) => {
@@ -39,6 +46,8 @@ export function createSystemRouter({ backend, lyricsService, cloudLlm }: SystemR
     const platform = {
       service: 'acestep15-node-platform',
       uptimeSeconds: Math.round(process.uptime()),
+      host: platformAddress.host,
+      port: platformAddress.port,
     };
 
     const result = await backend.checkHealth();
