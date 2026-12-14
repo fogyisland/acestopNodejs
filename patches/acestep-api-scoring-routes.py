@@ -188,6 +188,14 @@ def register_scoring_routes(
     async def lrc_endpoint(request: LrcRequest, _: None = Depends(verify_api_key)):
         """生成带时间轴的 LRC 歌词（需要生成时保存的对齐工件）。"""
 
+        # 对齐要跑一遍 DiT，模型没加载时先按需初始化
+        try:
+            from acestep.api.job_runtime_state import ensure_models_initialized
+
+            await ensure_models_initialized(app.state)
+        except Exception as exc:  # pragma: no cover - 初始化失败时给出明确原因
+            return wrap_response(None, code=503, error=f"模型初始化失败：{exc}")
+
         handler = getattr(app.state, "handler", None)
         if handler is None or getattr(handler, "model", None) is None:
             return wrap_response(None, code=400, error="模型未初始化。")
