@@ -130,6 +130,9 @@ export interface FetchAudioOptions {
 export interface InferenceBackend {
   readonly kind: 'python' | 'cpp';
 
+  /** 推理服务地址（平台用它反向代理上游接口）；没有外部地址时为 null */
+  readonly upstreamBaseUrl: string | null;
+
   /** LoRA / LoKr 运行时适配器管理（仅 Python 后端可用） */
   readonly lora: LoraCapability;
   /** 音频分析：LM Codes 与音乐理解（仅 Python 后端可用） */

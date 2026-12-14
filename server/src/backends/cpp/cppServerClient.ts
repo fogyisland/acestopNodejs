@@ -38,7 +38,8 @@ const JSON_HEADERS = { 'Content-Type': 'application/json' };
  * 既没有 fetch 默认 5 分钟的响应头超时，也不会让探测阶段的失败连接影响正式请求。
  */
 export class CppServerClient {
-  private readonly baseUrl: string;
+  /** 推理服务地址，对外暴露给反向代理使用 */
+  readonly baseUrl: string;
   private readonly timeoutMs: number;
   private readonly healthTimeoutMs: number;
   private readonly logger: Logger;

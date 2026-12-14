@@ -12,6 +12,7 @@ import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import { createApiRouter } from './routes/index.js';
 import { createBackendsRouter } from './routes/backends.js';
 import { createSettingsRouter } from './routes/settings.js';
+import { createUpstreamProxyRouter } from './routes/upstreamProxy.js';
 import { CloudSettingsStore } from './services/cloudSettings.js';
 import { LyricsService } from './services/lyricsService.js';
 import type { TaskStore } from './store/taskStore.js';
@@ -106,6 +107,9 @@ export function createApp(dependencies: AppDependencies): Express {
       }),
     );
   }
+
+  // 上游接口反向代理：必须挂在 express.json() 之前，请求体要原样流式转发
+  app.use('/upstream', createUpstreamProxyRouter({ backend, logger }));
 
   app.use(express.json({ limit: JSON_BODY_LIMIT }));
   app.use(express.urlencoded({ extended: false, limit: JSON_BODY_LIMIT }));

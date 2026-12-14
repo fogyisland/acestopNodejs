@@ -48,6 +48,10 @@ export interface PythonBackendOptions {
 export class PythonBackend implements InferenceBackend {
   readonly kind = 'python' as const;
 
+  get upstreamBaseUrl(): string {
+    return this.client.baseUrl;
+  }
+
   readonly lora: LoraCapability;
   readonly analysis: AnalysisCapability;
   readonly training: TrainingCapability;

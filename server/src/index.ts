@@ -36,7 +36,7 @@ async function main(): Promise<void> {
   });
   await cloudSettings.init();
 
-  const backend = createBackend({ config, store, logger });
+  const backend = await createBackend({ config, store, logger });
   await backend.start();
 
   // 可切换后端：界面可以在 python 与 cpp 之间切换，切换时只保留一个后端占用显存

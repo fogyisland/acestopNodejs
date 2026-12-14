@@ -16,6 +16,8 @@ export interface PythonServiceManagerOptions {
   readyTimeoutMs: number;
   logger: Logger;
   pollIntervalMs?: number;
+  /** 传给子进程的额外环境变量（例如指定监听端口） */
+  env?: Record<string, string>;
 }
 
 const DEFAULT_POLL_INTERVAL_MS = 1_000;
@@ -144,7 +146,7 @@ export class PythonServiceManager {
       windowsHide: true,
       // POSIX 下用独立进程组，才能在结束时连同孙进程一起收掉
       detached: process.platform !== 'win32',
-      env: { ...process.env },
+      env: { ...process.env, ...this.options.env },
     });
     this.child = child;
 

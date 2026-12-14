@@ -44,7 +44,7 @@ export interface TestContext {
 
 export const testServerRoot = serverRoot;
 
-/** 鍒犻櫎涓存椂鐩綍锛欳++ 鍚庣鐨勪换鍔″彲鑳借繕鍦ㄥ啓鏂囦欢锛屽垹涓嶆帀鏃堕噸璇曞嚑娆?*/
+/** 閸掔娀娅庢稉瀛樻閻╊喖缍嶉敍娆?+ 閸氬海顏惃鍕崲閸斺€冲讲閼冲€熺箷閸︺劌鍟撻弬鍥︽閿涘苯鍨规稉宥嗗竴閺冨爼鍣哥拠鏇炲殤濞?*/
 async function removeDataDir(dataDir: string): Promise<void> {
   for (let attempt = 0; attempt < 5; attempt += 1) {
     try {
@@ -68,7 +68,7 @@ export async function createStore(dataDir: string, historyLimit: number): Promis
   return store;
 }
 
-/** 鍒涘缓鎸囧悜妯℃嫙 acestep-api 鐨勫畬鏁村簲鐢紙鐪熷疄瀹㈡埛绔?+ 鐪熷疄瀛樺偍锛屼复鏃剁洰褰曚綅浜?server/ 涓嬶級 */
+/** 閸掓稑缂撻幐鍥ф倻濡剝瀚?acestep-api 閻ㄥ嫬鐣弫鏉戠安閻㈩煉绱欓惇鐔风杽鐎广垺鍩涚粩?+ 閻喎鐤勭€涙ê鍋嶉敍灞煎閺冨墎娲拌ぐ鏇氱秴娴?server/ 娑撳绱?*/
 export async function createTestContext(options: TestContextOptions): Promise<TestContext> {
   const dataDir = options.dataDir ?? (await createDataDir());
   const config = loadConfig({
@@ -94,7 +94,7 @@ export async function createTestContext(options: TestContextOptions): Promise<Te
   const store = new TaskStore({ filePath: join(config.dataDir, 'tasks.json'), limit: config.historyLimit, logger });
   await store.init();
 
-  const backend = createBackend({ config, store, logger });
+  const backend = await createBackend({ config, store, logger });
   await backend.start();
   const switchable = new SwitchableBackend({
     initial: backend,
@@ -117,7 +117,7 @@ export async function createTestContext(options: TestContextOptions): Promise<Te
   };
 }
 
-/** 鍒涘缓浣跨敤 C++ 鍚庣鐨勫簲鐢紱鎺ㄧ悊杩涚▼鐢卞閮紙娴嬭瘯閲岀殑妯℃嫙鏈嶅姟锛夋彁渚涳紝骞冲彴涓嶈礋璐ｆ媺璧?*/
+/** 閸掓稑缂撴担璺ㄦ暏 C++ 閸氬海顏惃鍕安閻㈩煉绱遍幒銊ф倞鏉╂稓鈻奸悽鍗烆樆闁煉绱欏ù瀣槸闁插瞼娈戝Ο鈩冨珯閺堝秴濮熼敍澶嬪絹娓氭冻绱濋獮鍐插酱娑撳秷绀嬬拹锝嗗鐠?*/
 export async function createCppTestContext(options: CppTestContextOptions): Promise<TestContext> {
   const dataDir = options.dataDir ?? (await createDataDir());
   const config = loadConfig({
@@ -144,7 +144,7 @@ export async function createCppTestContext(options: CppTestContextOptions): Prom
   const store = new TaskStore({ filePath: join(config.dataDir, 'tasks.json'), limit: config.historyLimit, logger });
   await store.init();
 
-  const backend = createBackend({ config, store, logger });
+  const backend = await createBackend({ config, store, logger });
   await backend.start();
   const switchable = new SwitchableBackend({
     initial: backend,
@@ -167,7 +167,7 @@ export async function createCppTestContext(options: CppTestContextOptions): Prom
   };
 }
 
-/** 璁?supertest 鎶婂搷搴斾綋鏀堕泦涓?Buffer锛堥煶棰戠瓑浜岃繘鍒跺唴瀹癸級 */
+/** 鐠?supertest 閹跺﹤鎼锋惔鏂剧秼閺€鍫曟肠娑?Buffer閿涘牓鐓舵０鎴犵搼娴滃矁绻橀崚璺哄敶鐎圭櫢绱?*/
 export function binaryParser(response: Stream, callback: (error: Error | null, body: unknown) => void): void {
   const chunks: Buffer[] = [];
   response.on('data', (chunk: Buffer) => chunks.push(chunk));

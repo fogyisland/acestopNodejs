@@ -299,6 +299,21 @@ CLOUD_LLM_MODEL=deepseek-chat
 | GET | `/api/backends` | 当前推理后端与健康状态 |
 | POST | `/api/backends/switch` | 切换推理后端（`backend`: `python` / `cpp`） |
 
+### 一个端口对外
+
+浏览器和脚本都只需要平台的端口。推理服务的接口由平台反向代理到 `/upstream/*`：
+
+```bash
+curl http://127.0.0.1:3001/upstream/health
+curl http://127.0.0.1:3001/upstream/v1/models
+```
+
+代理是透明的（请求体、响应体、二进制音频都原样流式转发），所以第三方工具把地址指向
+`http://127.0.0.1:3001/upstream` 就能用上完整的上游接口。
+
+托管模式下，平台会自己给推理服务挑端口：配置里的端口被占用时会自动换一个并记日志，
+所以部署时通常不用关心推理服务占哪个端口。
+
 创建任务的参数沿用推理服务的 snake_case 命名（如 `prompt`、`lyrics`、`audio_duration`、`task_type`），完整列表见 `server/src/schemas/taskSchemas.ts`。
 
 ## 歌词扩展接口

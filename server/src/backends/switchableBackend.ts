@@ -30,7 +30,7 @@ export interface SwitchableBackendOptions {
   /** 当前启用的后端 */
   initial: InferenceBackend;
   /** 按类型创建后端的工厂 */
-  factories: Record<InferenceBackendKind, () => InferenceBackend>;
+  factories: Record<InferenceBackendKind, () => Promise<InferenceBackend>>;
   logger: Logger;
 }
 
@@ -42,7 +42,7 @@ export interface SwitchableBackendOptions {
  */
 export class SwitchableBackend implements InferenceBackend {
   private current: InferenceBackend;
-  private readonly factories: Record<InferenceBackendKind, () => InferenceBackend>;
+  private readonly factories: Record<InferenceBackendKind, () => Promise<InferenceBackend>>;
   private readonly logger: Logger;
   private switching: Promise<void> | null = null;
 
@@ -54,6 +54,10 @@ export class SwitchableBackend implements InferenceBackend {
 
   get kind(): InferenceBackendKind {
     return this.current.kind;
+  }
+
+  get upstreamBaseUrl(): string | null {
+    return this.current.upstreamBaseUrl;
   }
 
   get lora(): LoraCapability {
@@ -91,7 +95,7 @@ export class SwitchableBackend implements InferenceBackend {
 
     let next: InferenceBackend;
     try {
-      next = this.factories[kind]();
+      next = await this.factories[kind]();
       await next.start();
       // 等新后端真的就绪（拉起推理进程并通过健康检查），否则界面会以为切换失败
       await next.prepare?.();

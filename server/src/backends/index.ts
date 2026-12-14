@@ -10,6 +10,7 @@ import { CppServerManager, type CppServerCommand } from './cpp/cppServerManager.
 import { PythonBackend } from './pythonBackend.js';
 import { PythonServiceManager } from './pythonServiceManager.js';
 import type { InferenceBackend } from './types.js';
+import { findFreePort, isPortFree } from '../utils/ports.js';
 
 const CPP_HEALTH_TIMEOUT_MS = 5_000;
 
@@ -108,7 +109,12 @@ function createCppBackend(config: AppConfig, store: TaskStore, logger: Logger): 
 }
 
 /** 按配置创建 Python 后端：调用官方 acestep-api，可选由平台托管进程 */
-export function createPythonBackend(config: AppConfig, store: TaskStore, logger: Logger): PythonBackend {
+export async function createPythonBackend(
+  config: AppConfig,
+  store: TaskStore,
+  logger: Logger,
+): Promise<PythonBackend> {
+  const managed = config.pythonManaged;
   const client = new AceStepClient({
     baseUrl: config.acestep.baseUrl,
     apiKey: config.acestep.apiKey,
@@ -117,26 +123,52 @@ export function createPythonBackend(config: AppConfig, store: TaskStore, logger:
     logger,
   });
 
-  const managed = config.pythonManaged;
-  const manager = managed.managed
-    ? new PythonServiceManager({
-        command: managed.command,
-        args: managed.args,
-        cwd: managed.workDir,
-        waitForHealth: async () => {
-          try {
-            await client.health({ timeoutMs: 2_000 });
-            return true;
-          } catch {
-            return false;
-          }
-        },
-        readyTimeoutMs: managed.readyTimeoutMs,
-        logger,
-      })
-    : null;
+  if (!managed.managed) {
+    return new PythonBackend({ client, store, logger, manager: null });
+  }
 
-  return new PythonBackend({ client, store, logger, manager });
+  // 托管模式：平台自己决定推理服务监听哪个端口，配置里的端口被占用时自动换一个
+  const configuredUrl = new URL(config.acestep.baseUrl);
+  const configuredPort = Number(configuredUrl.port || '8001');
+  let effectivePort = configuredPort;
+  if (!(await isPortFree(configuredPort, configuredUrl.hostname || '127.0.0.1'))) {
+    effectivePort = await findFreePort(configuredPort + 1, configuredUrl.hostname || '127.0.0.1');
+    logger.warn(
+      { configuredPort, effectivePort },
+      '配置的推理服务端口已被占用，平台改用空闲端口启动推理服务',
+    );
+  }
+
+  const manager = new PythonServiceManager({
+    command: managed.command,
+    args: managed.args,
+    cwd: managed.workDir,
+    waitForHealth: async () => {
+      try {
+        await client.health({ timeoutMs: 2_000 });
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    readyTimeoutMs: managed.readyTimeoutMs,
+    logger,
+    env: { ACESTEP_API_PORT: String(effectivePort), ACESTEP_API_HOST: configuredUrl.hostname || '127.0.0.1' },
+  });
+
+  // 端口变了就换一个客户端指向新地址
+  const effectiveClient =
+    effectivePort === configuredPort
+      ? client
+      : new AceStepClient({
+          baseUrl: `http://${configuredUrl.hostname || '127.0.0.1'}:${effectivePort}`,
+          apiKey: config.acestep.apiKey,
+          timeoutMs: config.acestep.timeoutMs,
+          audioTimeoutMs: config.acestep.audioTimeoutMs,
+          logger,
+        });
+
+  return new PythonBackend({ client: effectiveClient, store, logger, manager });
 }
 
 /** 两种后端的工厂，切换后端时按需重新创建 */
@@ -144,15 +176,15 @@ export function createBackendFactories(
   config: AppConfig,
   store: TaskStore,
   logger: Logger,
-): Record<'python' | 'cpp', () => InferenceBackend> {
+): Record<'python' | 'cpp', () => Promise<InferenceBackend>> {
   return {
     python: () => createPythonBackend(config, store, logger),
-    cpp: () => createCppBackend(config, store, logger),
+    cpp: async () => createCppBackend(config, store, logger),
   };
 }
 
 /** 按配置创建推理后端：python 调用官方 acestep-api，cpp 由 Node 拉起并管理 ace-server */
-export function createBackend({ config, store, logger }: BackendDependencies): InferenceBackend {
+export async function createBackend({ config, store, logger }: BackendDependencies): Promise<InferenceBackend> {
   if (config.inference.backend === 'cpp') {
     return createCppBackend(config, store, logger);
   }

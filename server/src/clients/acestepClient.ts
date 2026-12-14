@@ -67,7 +67,8 @@ const PASSTHROUGH_STATUSES = new Set([400, 404, 415, 422, 429]);
  * 负责鉴权、超时、响应解包与错误映射，调用方只需要处理平台自己的错误类型。
  */
 export class AceStepClient {
-  private readonly baseUrl: string;
+  /** 推理服务地址，对外暴露给反向代理使用 */
+  readonly baseUrl: string;
   private readonly apiKey: string;
   private readonly timeoutMs: number;
   private readonly audioTimeoutMs: number;

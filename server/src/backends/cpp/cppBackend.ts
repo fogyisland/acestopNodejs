@@ -119,6 +119,10 @@ function supportedTaskTypesFor(ditModelName: string): string[] {
 export class CppBackend implements InferenceBackend {
   readonly kind = 'cpp' as const;
 
+  get upstreamBaseUrl(): string {
+    return this.client.baseUrl;
+  }
+
   /** ace-server 没有这些能力，实现里会抛出 501 并说明原因 */
   readonly lora: LoraCapability;
   readonly analysis: AnalysisCapability;
