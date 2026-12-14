@@ -15,8 +15,8 @@ import {
 
 export interface LyricsServiceDependencies {
   backend: InferenceBackend;
-  /** 配置了云端模型密钥时才存在 */
-  cloud: CloudLlmClient | null;
+  /** 取出当前的云端模型客户端；没有配置密钥时返回 null */
+  getCloudClient: () => CloudLlmClient | null;
   logger: Logger;
 }
 
@@ -26,19 +26,20 @@ export interface LyricsServiceDependencies {
  */
 export class LyricsService {
   private readonly backend: InferenceBackend;
-  private readonly cloud: CloudLlmClient | null;
+  private readonly getCloudClient: () => CloudLlmClient | null;
   private readonly logger: Logger;
 
   constructor(dependencies: LyricsServiceDependencies) {
     this.backend = dependencies.backend;
-    this.cloud = dependencies.cloud;
+    this.getCloudClient = dependencies.getCloudClient;
     this.logger = dependencies.logger;
   }
 
   async expand(input: LyricsRequest): Promise<LyricsExpansionResult> {
-    if (this.cloud !== null) {
+    const cloud = this.getCloudClient();
+    if (cloud !== null) {
       try {
-        return await this.expandWithCloud(input);
+        return await this.expandWithCloud(input, cloud);
       } catch (error) {
         const appError = toAppError(error);
         this.logger.warn({ err: error }, '云端模型歌词扩展失败，降级到本地推理');
@@ -49,10 +50,8 @@ export class LyricsService {
     return this.backend.expandLyrics(input);
   }
 
-  private async expandWithCloud(input: LyricsRequest): Promise<LyricsExpansionResult> {
-    if (this.cloud === null) throw new Error('未配置云端模型');
-
-    const content = await this.cloud.chat(SYSTEM_PROMPT, buildLyricsUserMessage(input), { temperature: 0.8 });
+  private async expandWithCloud(input: LyricsRequest, cloud: CloudLlmClient): Promise<LyricsExpansionResult> {
+    const content = await cloud.chat(SYSTEM_PROMPT, buildLyricsUserMessage(input), { temperature: 0.8 });
     const parsed = parseCloudLyrics(content);
 
     // 模型写词，规则只统一段落结构
@@ -83,9 +82,10 @@ export class LyricsService {
    * 两者都不可用时按规则整理歌词段落。
    */
   async format(input: FormatInputRequest): Promise<BackendFormatResult> {
-    if (this.cloud !== null) {
+    const cloud = this.getCloudClient();
+    if (cloud !== null) {
       try {
-        return await this.formatWithCloud(input);
+        return await this.formatWithCloud(input, cloud);
       } catch (error) {
         const appError = toAppError(error);
         this.logger.warn({ err: error }, '云端模型润色失败，降级到本地推理');
@@ -96,10 +96,8 @@ export class LyricsService {
     return this.backend.formatInput(input);
   }
 
-  private async formatWithCloud(input: FormatInputRequest): Promise<BackendFormatResult> {
-    if (this.cloud === null) throw new Error('未配置云端模型');
-
-    const content = await this.cloud.chat(POLISH_SYSTEM_PROMPT, buildPolishUserMessage(input), { temperature: 0.6 });
+  private async formatWithCloud(input: FormatInputRequest, cloud: CloudLlmClient): Promise<BackendFormatResult> {
+    const content = await cloud.chat(POLISH_SYSTEM_PROMPT, buildPolishUserMessage(input), { temperature: 0.6 });
     const parsed = parseCloudLyrics(content);
 
     const tidied = expandLyricsWithRules({

@@ -17,6 +17,9 @@ const STATUS_POLL_MS = 3000;
 export function TrainingPanel({ isOpen, onClose, backendKind }: TrainingPanelProps) {
   const supported = backendKind === 'python';
   const closeButtonRef = useRef<HTMLButtonElement>(null);
+  // onClose 每次渲染都是新函数，用 ref 兜住，避免 effect 反复触发
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   const [isBusy, setIsBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -45,11 +48,11 @@ export function TrainingPanel({ isOpen, onClose, backendKind }: TrainingPanelPro
     closeButtonRef.current?.focus();
 
     const handleKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') onClose();
+      if (event.key === 'Escape') onCloseRef.current();
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   const refreshStatus = useCallback(async (): Promise<void> => {
     if (!supported) return;

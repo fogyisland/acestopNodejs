@@ -15,7 +15,7 @@ export interface ApiRouterDependencies {
   logger: Logger;
   maxUploadBytes: number;
   lyricsService: LyricsService;
-  cloudLlm: CloudLlmStatus;
+  cloudLlm: () => CloudLlmStatus;
 }
 
 export function createApiRouter(dependencies: ApiRouterDependencies): Router {
@@ -27,8 +27,7 @@ export function createApiRouter(dependencies: ApiRouterDependencies): Router {
       lyricsService: dependencies.lyricsService,
       cloudLlm: dependencies.cloudLlm,
     }),
-  );
-  router.use(
+  );  router.use(
     createExtendedRouter({
       backend: dependencies.backend,
       store: dependencies.store,

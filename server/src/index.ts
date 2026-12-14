@@ -4,6 +4,7 @@ import { createApp } from './app.js';
 import { createBackend } from './backends/index.js';
 import { loadConfig } from './config.js';
 import { createLogger } from './logger.js';
+import { CloudSettingsStore } from './services/cloudSettings.js';
 import { TaskStore } from './store/taskStore.js';
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
@@ -20,10 +21,24 @@ async function main(): Promise<void> {
   });
   await store.init();
 
+  // 界面上保存的云端模型配置优先于环境变量
+  const cloudSettings = new CloudSettingsStore({
+    filePath: join(config.dataDir, 'cloud-llm.json'),
+    defaults: {
+      baseUrl: config.cloud.baseUrl,
+      apiKey: config.cloud.apiKey,
+      model: config.cloud.model,
+      temperature: config.cloud.temperature,
+      timeoutMs: config.cloud.timeoutMs,
+    },
+    logger,
+  });
+  await cloudSettings.init();
+
   const backend = createBackend({ config, store, logger });
   await backend.start();
 
-  const app = createApp({ config, logger, backend, store });
+  const app = createApp({ config, logger, backend, store, cloudSettings });
   const server: Server = app.listen(config.port, config.host, () => {
     logger.info(
       { host: config.host, port: config.port, backend: config.inference.backend, nodeEnv: config.nodeEnv },

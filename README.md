@@ -60,6 +60,20 @@
 - 模型清单与在线切换（Python 后端支持）、随机示例
 - **LoRA 运行时适配器**：加载 / 卸载 / 启用停用 / 强度调整 / 状态查看
 
+### 设置页：云端模型
+
+顶栏「设置」打开配置界面，填一个 OpenAI 兼容模型的 **接口地址 / API Key / 模型名**，
+用来做「扩展歌词」和「润色」：
+
+- 预设按钮：OpenAI、DeepSeek、通义千问、智谱 GLM、Kimi、本地 vLLM
+- 「测试连接」用当前填写的值发一条最短请求，验证地址、密钥、模型是否可用（不用先保存）
+- 「清除界面配置」回到环境变量里的设置
+- 密钥只保存在本机 `data/cloud-llm.json`，**不会回传到界面**（只给掩码），也不会进仓库
+- 界面上保存的配置优先级高于 `.env` 里的 `CLOUD_LLM_*`
+
+配置好之后，歌词区的「生成歌词」页签就会用这个模型写词；没配置时它会提示去设置，
+否则只能用本地语言模型（只能出编曲大纲，写不出真正的歌词句）。
+
 ### 扩展能力（需要 Python 后端）
 
 这四项能力在官方 `acestep-api` 里都有对应接口，网关负责代理与归一化；
@@ -250,6 +264,10 @@ CLOUD_LLM_MODEL=deepseek-chat
 | GET | `/api/dataset/preprocess/status` | 预处理进度 |
 | POST | `/api/score` | 质量评分（`task_id`、`take_index?`） |
 | POST | `/api/lrc` | 生成 LRC 歌词时间戳（`task_id`、`take_index?`） |
+| GET | `/api/settings/cloud` | 读取云端模型设置（不含明文密钥） |
+| PUT | `/api/settings/cloud` | 保存云端模型设置（界面上的「设置」页调用） |
+| DELETE | `/api/settings/cloud` | 清除界面保存的配置，回到环境变量 |
+| POST | `/api/settings/cloud/test` | 用当前配置做一次连通性测试 |
 
 创建任务的参数沿用推理服务的 snake_case 命名（如 `prompt`、`lyrics`、`audio_duration`、`task_type`），完整列表见 `server/src/schemas/taskSchemas.ts`。
 
@@ -281,7 +299,7 @@ CLOUD_LLM_MODEL=deepseek-chat
 
 三级降级顺序：
 
-1. **云端大模型**（配置了 `CLOUD_LLM_API_KEY`）：走 OpenAI 兼容的 `/chat/completions` 接口，模型按提示词输出结构化 JSON，平台再统一段落格式。
+1. **云端大模型**（界面「设置」里配置了密钥，或 `.env` 里有 `CLOUD_LLM_API_KEY`）：走 OpenAI 兼容的 `/chat/completions` 接口，模型按提示词输出结构化 JSON，平台再统一段落格式。
 2. **本地推理服务的语言模型**：Python 后端，或 C++ 后端配置了 `--lm`。
 3. **规则整理**：解析已有段落标签、按常见歌曲结构（主歌/副歌/桥段）排版、复用你写过的句子。规则模式不会凭空写新词。
 
@@ -380,6 +398,7 @@ C++ 后端其余参数（码率、VAE 分块、附加启动参数等）见 `.env
 ## 安全说明
 
 - 平台**没有内置登录鉴权**，默认只监听 `127.0.0.1`。需要多人或公网访问时，请放在带鉴权的反向代理后面，不要直接暴露端口。
+- 设置页保存的 API Key 以明文放在 `data/cloud-llm.json`（该目录已 gitignore）。拿到这个文件就等于拿到密钥，别把它拷到别处。
 - 音频代理只允许访问任务历史中记录的文件（通过不透明的音频 ID），无法用任意路径读取推理服务上的文件。
 - 上传音频会先缓存在网关内存中再转发，文件越大占用内存越多，请按机器内存调整 `MAX_UPLOAD_MB`。
 - 日志里 `cookie`、`authorization` 等敏感请求头会被脱敏成 `[已隐藏]`。

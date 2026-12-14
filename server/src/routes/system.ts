@@ -16,7 +16,8 @@ export interface CloudLlmStatus {
 export interface SystemRouterDependencies {
   backend: InferenceBackend;
   lyricsService: LyricsService;
-  cloudLlm: CloudLlmStatus;
+  /** 每次请求都重新读取，界面改完设置立刻生效 */
+  cloudLlm: () => CloudLlmStatus;
 }
 
 /** 系统类接口：健康检查、模型、统计、润色、歌词扩展、随机示例，全部委托给推理后端 */
@@ -45,7 +46,7 @@ export function createSystemRouter({ backend, lyricsService, cloudLlm }: SystemR
       status: result.reachable ? 'ok' : 'degraded',
       platform,
       upstream: { ...result, latencyMs: Date.now() - startedAt },
-      cloudLlm,
+      cloudLlm: cloudLlm(),
     });
   });
 

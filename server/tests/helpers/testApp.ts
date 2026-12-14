@@ -18,6 +18,7 @@ export interface TestContextOptions {
   historyLimit?: number;
   maxUploadMb?: number;
   timeoutMs?: number;
+  dataDir?: string;
   cloud?: { baseUrl: string; apiKey: string; model: string };
 }
 
@@ -54,7 +55,7 @@ export async function createStore(dataDir: string, historyLimit: number): Promis
 
 /** 创建指向模拟 acestep-api 的完整应用（真实客户端 + 真实存储，临时目录位于 server/ 下） */
 export async function createTestContext(options: TestContextOptions): Promise<TestContext> {
-  const dataDir = await createDataDir();
+  const dataDir = options.dataDir ?? (await createDataDir());
   const config = loadConfig({
     NODE_ENV: 'test',
     LOG_LEVEL: 'silent',

@@ -40,6 +40,9 @@ export function ServicePanel({
   onSwitchModel,
 }: ServicePanelProps) {
   const closeButtonRef = useRef<HTMLButtonElement>(null);
+  // onClose 每次渲染都是新函数，用 ref 兜住，避免 effect 反复触发
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   const [pendingModel, setPendingModel] = useState<string | null>(null);
   const [switchingModel, setSwitchingModel] = useState<string | null>(null);
   const [switchError, setSwitchError] = useState<string | null>(null);
@@ -50,11 +53,11 @@ export function ServicePanel({
     closeButtonRef.current?.focus();
 
     const handleKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') onClose();
+      if (event.key === 'Escape') onCloseRef.current();
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   const handleConfirmSwitch = async (): Promise<void> => {
     if (pendingModel === null) return;

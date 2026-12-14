@@ -6,9 +6,11 @@ import type { Logger } from 'pino';
 import { pinoHttp } from 'pino-http';
 import type { InferenceBackend } from './backends/types.js';
 import type { AppConfig } from './config.js';
-import { CloudLlmClient } from './llm/cloudLlmClient.js';
+import { CloudLlmProvider } from './llm/cloudLlmProvider.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import { createApiRouter } from './routes/index.js';
+import { createSettingsRouter } from './routes/settings.js';
+import { CloudSettingsStore } from './services/cloudSettings.js';
 import { LyricsService } from './services/lyricsService.js';
 import type { TaskStore } from './store/taskStore.js';
 
@@ -17,6 +19,8 @@ export interface AppDependencies {
   logger: Logger;
   backend: InferenceBackend;
   store: TaskStore;
+  /** 云端模型设置存储；不传时只用环境变量里的配置 */
+  cloudSettings?: CloudSettingsStore;
 }
 
 const JSON_BODY_LIMIT = '2mb';
@@ -52,19 +56,26 @@ export function createApp(dependencies: AppDependencies): Express {
   const { config, logger, backend, store } = dependencies;
   const app = express();
 
-  // 配了云端密钥就启用云端歌词扩展，否则用本地推理服务的语言模型
-  const cloud =
-    config.cloud.apiKey.length > 0
-      ? new CloudLlmClient({
-          baseUrl: config.cloud.baseUrl,
-          apiKey: config.cloud.apiKey,
-          model: config.cloud.model,
-          temperature: config.cloud.temperature,
-          timeoutMs: config.cloud.timeoutMs,
-          logger,
-        })
-      : null;
-  const lyricsService = new LyricsService({ backend, cloud, logger });
+  // 云端模型设置：界面保存的配置优先，其次是环境变量
+  const cloudSettings =
+    dependencies.cloudSettings ??
+    new CloudSettingsStore({
+      filePath: join(config.dataDir, 'cloud-llm.json'),
+      defaults: {
+        baseUrl: config.cloud.baseUrl,
+        apiKey: config.cloud.apiKey,
+        model: config.cloud.model,
+        temperature: config.cloud.temperature,
+        timeoutMs: config.cloud.timeoutMs,
+      },
+      logger,
+    });
+  const cloudProvider = new CloudLlmProvider({ store: cloudSettings, logger });
+  const lyricsService = new LyricsService({
+    backend,
+    getCloudClient: () => cloudProvider.client(),
+    logger,
+  });
 
   app.disable('x-powered-by');
   app.use(securityHeaders());
@@ -95,6 +106,11 @@ export function createApp(dependencies: AppDependencies): Express {
   app.use(express.json({ limit: JSON_BODY_LIMIT }));
   app.use(express.urlencoded({ extended: false, limit: JSON_BODY_LIMIT }));
 
+  // 设置接口要挂在 /api 之前：/api 路由末尾有「未找到接口」的兜底
+  app.use(
+    '/api/settings',
+    createSettingsRouter({ store: cloudSettings, logger }),
+  );
   app.use(
     '/api',
     createApiRouter({
@@ -103,9 +119,9 @@ export function createApp(dependencies: AppDependencies): Express {
       logger,
       maxUploadBytes: config.maxUploadBytes,
       lyricsService,
-      cloudLlm: {
-        configured: cloud !== null,
-        model: config.cloud.model,
+      cloudLlm: () => {
+        const view = cloudSettings.view();
+        return { configured: view.configured, model: view.model };
       },
     }),
   );

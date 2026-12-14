@@ -269,3 +269,34 @@ export interface LrcResponse {
   lrc: string;
   message: string;
 }
+
+/** 云端模型设置（不含明文密钥） */
+export interface CloudSettingsView {
+  configured: boolean;
+  baseUrl: string;
+  model: string;
+  temperature: number;
+  timeoutMs: number;
+  /** 密钥掩码，例如 sk-ab…wxyz */
+  maskedKey: string;
+  /** 配置来源：界面保存或环境变量 */
+  source: 'env' | 'ui';
+  /** 配置文件路径 */
+  filePath: string;
+}
+
+export interface CloudSettingsInput {
+  baseUrl: string;
+  /** 留空表示沿用已保存的密钥 */
+  apiKey?: string;
+  model: string;
+  temperature: number;
+  timeoutMs: number;
+}
+
+export interface CloudConnectionTest {
+  ok: boolean;
+  latencyMs: number;
+  model: string;
+  reply: string;
+}

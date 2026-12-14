@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import type { TaskFiles } from './api/client';
 import type { TaskView } from './api/types';
+import { CloudSettingsDialog } from './components/CloudSettingsDialog';
 import { CreatePanel } from './components/CreatePanel';
 import { ServicePanel } from './components/ServicePanel';
 import { TakesPanel } from './components/TakesPanel';
@@ -15,6 +16,7 @@ export function App() {
   const [form, setForm] = useState<TaskFormState>(DEFAULT_TASK_FORM);
   const [isServiceOpen, setIsServiceOpen] = useState(false);
   const [isTrainingOpen, setIsTrainingOpen] = useState(false);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
   const platform = usePlatform();
   const { tasks, isLoading, error, notice, showNotice, dismissNotice, submit, remove, clear, refresh } = useTasks();
@@ -58,6 +60,7 @@ export function App() {
         isServiceOpen={isServiceOpen}
         onToggleService={() => setIsServiceOpen((previous) => !previous)}
         onToggleTraining={() => setIsTrainingOpen((previous) => !previous)}
+        onToggleSettings={() => setIsSettingsOpen((previous) => !previous)}
       />
 
       <main className="mx-auto grid max-w-[1440px] items-start gap-6 px-4 py-6 lg:grid-cols-[minmax(0,30rem)_minmax(0,1fr)] lg:px-8">
@@ -74,6 +77,7 @@ export function App() {
             lmAvailable={platform.models?.llmInitialized ?? true}
             cloudAvailable={platform.health?.cloudLlm?.configured ?? false}
             cloudModel={platform.health?.cloudLlm?.model ?? ''}
+            onOpenSettings={() => setIsSettingsOpen(true)}
           />
         </section>
 
@@ -107,6 +111,12 @@ export function App() {
         isOpen={isTrainingOpen}
         onClose={() => setIsTrainingOpen(false)}
         backendKind={platform.health?.upstream.backend ?? 'python'}
+      />
+
+      <CloudSettingsDialog
+        isOpen={isSettingsOpen}
+        onClose={() => setIsSettingsOpen(false)}
+        onSaved={() => void platform.refresh()}
       />
 
       {notice !== null && (

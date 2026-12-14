@@ -26,6 +26,11 @@ interface LyricsEditorProps {
   /** 对话框里的默认值 */
   defaultLanguage: string;
   defaultDuration: number | null;
+  /** 是否配置了云端模型（只有云端模型能真正写词） */
+  cloudConfigured: boolean;
+  cloudModel: string;
+  /** 打开设置页 */
+  onOpenSettings: () => void;
 }
 
 type LyricsTab = 'write' | 'generate';
@@ -44,6 +49,9 @@ export function LyricsEditor({
   isGenerating,
   defaultLanguage,
   defaultDuration,
+  cloudConfigured,
+  cloudModel,
+  onOpenSettings,
 }: LyricsEditorProps) {
   const [tab, setTab] = useState<LyricsTab>('write');
   const [isDialogOpen, setIsDialogOpen] = useState(false);
@@ -131,6 +139,22 @@ export function LyricsEditor({
             说清楚想写什么、以及风格方向，模型会写出一版完整歌词并填回上面的歌词框，
             之后还可以切回「填写后润色」继续调整。
           </p>
+          {cloudConfigured ? (
+            <p className="text-xs leading-5 text-dim">
+              将由云端模型 <span className="font-mono text-silk">{cloudModel}</span> 写词。
+            </p>
+          ) : (
+            <div className="grid gap-2">
+              <p className="text-xs leading-5 text-amber">
+                还没有配置云端模型：本地语言模型只能给出编曲大纲，写不出真正的歌词句。
+              </p>
+              <div>
+                <Button variant="secondary" className="px-3 py-1.5 text-xs" onClick={onOpenSettings}>
+                  去设置里填 API Key
+                </Button>
+              </div>
+            </div>
+          )}
           <div className="flex justify-end">
             <Button variant="primary" onClick={() => setIsDialogOpen(true)} disabled={isGenerating}>
               {isGenerating ? '生成中…' : '生成歌词'}

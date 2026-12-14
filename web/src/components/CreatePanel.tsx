@@ -72,6 +72,10 @@ interface CustomFieldsProps {
   onGenerateLyrics: (input: GenerateLyricsInput) => Promise<string>;
   isPolishing: boolean;
   isGeneratingLyrics: boolean;
+  /** 是否配置了云端模型 */
+  cloudAvailable: boolean;
+  cloudModel: string;
+  onOpenSettings: () => void;
 }
 
 /** 自定义模式：描述、歌词、音乐属性、参考音频与高级参数 */
@@ -85,6 +89,9 @@ function CustomFields({
   onGenerateLyrics,
   isPolishing,
   isGeneratingLyrics,
+  cloudAvailable,
+  cloudModel,
+  onOpenSettings,
 }: CustomFieldsProps) {
   return (
     <div className="grid gap-4">
@@ -105,6 +112,9 @@ function CustomFields({
         isGenerating={isGeneratingLyrics}
         defaultLanguage={form.vocalLanguage}
         defaultDuration={parseOptionalNumber(form.audioDuration) ?? null}
+        cloudConfigured={cloudAvailable}
+        cloudModel={cloudModel}
+        onOpenSettings={onOpenSettings}
       />
 
       <div className="grid gap-3">
@@ -174,6 +184,8 @@ interface CreatePanelProps {
   cloudAvailable: boolean;
   /** 云端模型名，未配置时为空 */
   cloudModel: string;
+  /** 打开设置页 */
+  onOpenSettings: () => void;
 }
 
 /** 生成控制台：三种模式共用输出格式、批量数量等通用参数 */
@@ -186,6 +198,7 @@ export function CreatePanel({
   lmAvailable,
   cloudAvailable,
   cloudModel,
+  onOpenSettings,
 }: CreatePanelProps) {
   const [files, setFiles] = useState<TaskFiles>({ referenceAudio: null, sourceAudio: null });
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -380,6 +393,9 @@ export function CreatePanel({
             onGenerateLyrics={handleGenerateLyrics}
             isPolishing={isFormatting}
             isGeneratingLyrics={isExpanding}
+            cloudAvailable={cloudAvailable}
+            cloudModel={cloudModel}
+            onOpenSettings={onOpenSettings}
           />
         )}
 

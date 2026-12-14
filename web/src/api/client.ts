@@ -1,6 +1,9 @@
 import type {
   ApiErrorBody,
   AudioAnalysisResponse,
+  CloudConnectionTest,
+  CloudSettingsInput,
+  CloudSettingsView,
   DatasetScanResponse,
   FormatResponse,
   InitModelResponse,
@@ -259,6 +262,28 @@ export const api = {
 
   lrc(taskId: string, takeIndex = 0): Promise<LrcResponse> {
     return postJson<LrcResponse>('/api/lrc', { task_id: taskId, take_index: takeIndex });
+  },
+
+  /* ---------- 云端模型设置 ---------- */
+
+  cloudSettings(): Promise<CloudSettingsView> {
+    return requestJson<CloudSettingsView>('/api/settings/cloud');
+  },
+
+  saveCloudSettings(body: CloudSettingsInput): Promise<CloudSettingsView> {
+    return requestJson<CloudSettingsView>('/api/settings/cloud', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  },
+
+  clearCloudSettings(): Promise<CloudSettingsView> {
+    return requestJson<CloudSettingsView>('/api/settings/cloud', { method: 'DELETE' });
+  },
+
+  testCloudConnection(body?: CloudSettingsInput): Promise<CloudConnectionTest> {
+    return postJson<CloudConnectionTest>('/api/settings/cloud/test', body ?? {});
   },
 };
 
