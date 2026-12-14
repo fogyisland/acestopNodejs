@@ -1,0 +1,96 @@
+import { join } from 'node:path';
+import type { Server } from 'node:http';
+import { createApp } from './app.js';
+import { createBackend } from './backends/index.js';
+import { loadConfig } from './config.js';
+import { createLogger } from './logger.js';
+import { TaskStore } from './store/taskStore.js';
+
+const SHUTDOWN_TIMEOUT_MS = 10_000;
+const STARTUP_HEALTH_TIMEOUT_MS = 5_000;
+
+async function main(): Promise<void> {
+  const config = loadConfig();
+  const logger = createLogger(config.logLevel);
+
+  const store = new TaskStore({
+    filePath: join(config.dataDir, 'tasks.json'),
+    limit: config.historyLimit,
+    logger,
+  });
+  await store.init();
+
+  const backend = createBackend({ config, store, logger });
+  await backend.start();
+
+  const app = createApp({ config, logger, backend, store });
+  const server: Server = app.listen(config.port, config.host, () => {
+    logger.info(
+      { host: config.host, port: config.port, backend: config.inference.backend, nodeEnv: config.nodeEnv },
+      'ACE-Step 1.5 Node.js 平台已启动',
+    );
+  });
+
+  server.on('error', (error) => {
+    logger.fatal({ err: error }, 'HTTP 服务启动失败');
+    process.exit(1);
+  });
+
+  // 启动时探测一次推理服务，仅记录日志，不阻塞平台启动
+  void backend
+    .checkHealth(STARTUP_HEALTH_TIMEOUT_MS)
+    .then((health) => {
+      if (health.reachable) {
+        logger.info(
+          { loadedModel: health.loadedModel, loadedLmModel: health.loadedLmModel },
+          '推理服务在线',
+        );
+      } else {
+        logger.warn({ reason: health.error.message }, '推理服务暂时不可用，平台仍会启动');
+      }
+    })
+    .catch((error: unknown) => {
+      logger.warn({ reason: error instanceof Error ? error.message : String(error) }, '推理服务探测失败');
+    });
+
+  let isShuttingDown = false;
+  const shutdown = (signal: NodeJS.Signals): void => {
+    if (isShuttingDown) return;
+    isShuttingDown = true;
+    logger.info({ signal }, '正在关闭平台');
+
+    const forceExit = setTimeout(() => {
+      logger.error('关闭超时，强制退出');
+      process.exit(1);
+    }, SHUTDOWN_TIMEOUT_MS);
+    forceExit.unref();
+
+    server.close(() => {
+      void Promise.allSettled([store.flush(), backend.close()]).then((results) => {
+        for (const result of results) {
+          if (result.status === 'rejected') {
+            logger.error({ err: result.reason }, '关闭时释放资源失败');
+          }
+        }
+        clearTimeout(forceExit);
+        process.exit(0);
+      });
+    });
+  };
+
+  process.on('SIGINT', () => shutdown('SIGINT'));
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+
+  process.on('unhandledRejection', (reason) => {
+    logger.error({ err: reason }, '未处理的 Promise 拒绝');
+  });
+  process.on('uncaughtException', (error) => {
+    logger.fatal({ err: error }, '未捕获的异常，进程即将退出');
+    process.exit(1);
+  });
+}
+
+main().catch((error: unknown) => {
+  console.error('平台启动失败：', error);
+  process.exit(1);
+});

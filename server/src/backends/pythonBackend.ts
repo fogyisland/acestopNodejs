@@ -1,0 +1,225 @@
+import type { Logger } from 'pino';
+import type { AceStepClient } from '../clients/acestepClient.js';
+import { toAppError } from '../middleware/errorHandler.js';
+import {
+  buildUpstreamFormatPayload,
+  buildUpstreamTaskPayload,
+  type CreateTaskInput,
+  type FormatInputRequest,
+  type InitModelRequest,
+} from '../schemas/taskSchemas.js';
+import type { LyricsExpansionResult, LyricsRequest } from '../schemas/lyricsSchemas.js';
+import { expandLyricsWithRules } from '../services/lyrics.js';
+import { createStoredTask, toBackendTaskState } from '../services/taskService.js';
+import { normalizeRandomSample, toModelView, toNumberOrNull } from '../services/upstreamView.js';
+import type { TaskStore } from '../store/taskStore.js';
+import type { StoredTask } from '../types/task.js';
+import type {
+  BackendFormatResult,
+  BackendHealthResult,
+  BackendInitModel,
+  BackendModels,
+  BackendRandomSample,
+  BackendStats,
+  BackendTaskState,
+  FetchAudioOptions,
+  InferenceBackend,
+  RandomSampleType,
+  ReleaseTaskFiles,
+} from './types.js';
+
+export interface PythonBackendOptions {
+  client: AceStepClient;
+  store: TaskStore;
+  logger: Logger;
+}
+
+/** Python 推理服务（acestep-api）后端：任务由上游排队执行，网关只做代理与归一化 */
+export class PythonBackend implements InferenceBackend {
+  readonly kind = 'python' as const;
+
+  private readonly client: AceStepClient;
+  private readonly store: TaskStore;
+  private readonly logger: Logger;
+
+  constructor(options: PythonBackendOptions) {
+    this.client = options.client;
+    this.store = options.store;
+    this.logger = options.logger;
+  }
+
+  async start(): Promise<void> {
+    // Python 推理服务由用户独立部署，平台启动时不需要做任何事
+  }
+
+  async checkHealth(timeoutMs?: number): Promise<BackendHealthResult> {
+    try {
+      const health = await this.client.health({ timeoutMs });
+      return {
+        reachable: true,
+        backend: 'python',
+        status: health.status,
+        service: health.service ?? null,
+        version: health.version ?? null,
+        modelsInitialized: health.models_initialized ?? false,
+        llmInitialized: health.llm_initialized ?? false,
+        loadedModel: health.loaded_model ?? null,
+        loadedLmModel: health.loaded_lm_model ?? null,
+      };
+    } catch (error) {
+      const appError = toAppError(error);
+      return { reachable: false, backend: 'python', error: { code: appError.code, message: appError.message } };
+    }
+  }
+
+  async listModels(): Promise<BackendModels> {
+    const inventory = await this.client.listModels();
+    return {
+      models: inventory.models.map(toModelView),
+      defaultModel: inventory.default_model ?? null,
+      lmModels: inventory.lm_models.map((model) => ({ name: model.name, isLoaded: model.is_loaded ?? false })),
+      loadedLmModel: inventory.loaded_lm_model ?? null,
+      llmInitialized: inventory.llm_initialized ?? false,
+    };
+  }
+
+  async initModel(input: InitModelRequest): Promise<BackendInitModel> {
+    const result = await this.client.initModel({ ...input }, { timeoutMs: 1_800_000 });
+    return {
+      message: result.message ?? '模型初始化完成',
+      slot: result.slot ?? 1,
+      loadedModel: result.loaded_model ?? null,
+      loadedLmModel: result.loaded_lm_model ?? null,
+      models: result.models.map(toModelView),
+      lmModels: result.lm_models.map((model) => ({ name: model.name, isLoaded: model.is_loaded ?? false })),
+      defaultModel: result.loaded_model ?? null,
+      llmInitialized: result.llm_initialized ?? false,
+    };
+  }
+
+  async stats(): Promise<BackendStats> {
+    const stats = await this.client.stats();
+    const jobs: Record<string, unknown> = stats.jobs ?? {};
+    return {
+      jobs: {
+        total: toNumberOrNull(jobs.total),
+        queued: toNumberOrNull(jobs.queued),
+        running: toNumberOrNull(jobs.running),
+        succeeded: toNumberOrNull(jobs.succeeded),
+        failed: toNumberOrNull(jobs.failed),
+      },
+      queueSize: stats.queue_size ?? 0,
+      queueMaxSize: stats.queue_maxsize ?? 0,
+      avgJobSeconds: stats.avg_job_seconds ?? null,
+    };
+  }
+
+  async formatInput(input: FormatInputRequest): Promise<BackendFormatResult> {
+    const result = await this.client.formatInput(buildUpstreamFormatPayload(input), { timeoutMs: 300_000 });
+    return {
+      caption: result.caption ?? input.prompt,
+      lyrics: result.lyrics ?? input.lyrics,
+      bpm: toNumberOrNull(result.bpm),
+      keyScale: result.key_scale ?? '',
+      timeSignature: result.time_signature ?? '',
+      duration: toNumberOrNull(result.duration),
+      vocalLanguage: result.vocal_language ?? 'unknown',
+      engine: 'llm',
+    };
+  }
+
+  async randomSample(sampleType: RandomSampleType): Promise<BackendRandomSample> {
+    const sample = await this.client.createRandomSample(sampleType);
+    return normalizeRandomSample(sampleType, sample);
+  }
+
+  async expandLyrics(input: LyricsRequest): Promise<LyricsExpansionResult> {
+    try {
+      const formatted = await this.formatInput({
+        prompt: input.prompt,
+        lyrics: input.lyrics,
+        temperature: 0.85,
+        metadata: {
+          duration: input.duration,
+          language: input.language.length > 0 ? input.language : undefined,
+        },
+      });
+
+      // 语言模型负责写词，规则只做段落结构整理
+      const tidied = expandLyricsWithRules({
+        prompt: input.prompt,
+        lyrics: formatted.lyrics,
+        language: formatted.vocalLanguage,
+        duration: formatted.duration ?? input.duration ?? null,
+        sections: input.sections ?? null,
+        style: 'polish',
+      });
+
+      return {
+        lyrics: tidied.lyrics.length > 0 ? tidied.lyrics : formatted.lyrics,
+        caption: formatted.caption,
+        bpm: formatted.bpm,
+        keyScale: formatted.keyScale,
+        timeSignature: formatted.timeSignature,
+        duration: formatted.duration ?? null,
+        vocalLanguage: formatted.vocalLanguage,
+        engine: 'llm',
+        note: '语言模型已重写歌词，平台再统一了段落标签与空行。',
+      };
+    } catch (error) {
+      const appError = toAppError(error);
+      const rule = expandLyricsWithRules({
+        prompt: input.prompt,
+        lyrics: input.lyrics,
+        language: input.language,
+        duration: input.duration ?? null,
+        sections: input.sections ?? null,
+        style: input.style,
+      });
+      return {
+        lyrics: rule.lyrics,
+        caption: input.prompt,
+        bpm: null,
+        keyScale: '',
+        timeSignature: '',
+        duration: input.duration ?? null,
+        vocalLanguage: input.language,
+        engine: 'rule',
+        note: `语言模型不可用（${appError.message}），已改用规则整理。${rule.note}`,
+      };
+    }
+  }
+
+  async createTask(input: CreateTaskInput, files: ReleaseTaskFiles | undefined): Promise<StoredTask> {
+    const payload = buildUpstreamTaskPayload(input, {
+      hasReferenceUpload: files?.referenceAudio !== undefined,
+      hasSourceUpload: files?.sourceAudio !== undefined,
+    });
+    const release = await this.client.releaseTask(payload, files);
+    const task = createStoredTask(
+      input,
+      files,
+      {
+        taskId: release.task_id,
+        status: release.status === 'succeeded' ? 'succeeded' : 'queued',
+        queuePosition: release.queue_position ?? null,
+      },
+      Date.now(),
+    );
+    await this.store.save(task);
+    return task;
+  }
+
+  async queryTasks(taskIds: string[]): Promise<BackendTaskState[]> {
+    const results = await this.client.queryResult(taskIds);
+    return results.map((raw) => toBackendTaskState(raw, this.store, this.logger));
+  }
+
+  async fetchAudio(audioPath: string, options: FetchAudioOptions = {}): Promise<Response> {
+    return this.client.fetchAudio(audioPath, options);
+  }
+
+  async close(): Promise<void> {
+    // 无需释放资源
+  }
+}

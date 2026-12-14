@@ -1,0 +1,231 @@
+# ACE-Step 1.5 Node.js 平台
+
+用 Node.js 重做的 ACE-Step 1.5 控制台：**Express + TypeScript 网关**负责参数校验、任务管理、音频代理和历史记录，**React + Vite 前端**负责生成与试听。
+
+推理后端有两种，通过 `INFERENCE_BACKEND` 切换：
+
+- **python**（默认）：官方的 `acestep-api` 服务，需要单独部署 Python 环境，平台通过 HTTP 调用它。
+- **cpp**：C++/GGML 实现的 `ace-server`，不依赖 Python，由 Node 拉起并管理进程，任务在网关本地排队。
+
+## 架构
+
+```
+浏览器（React 19 + Vite）
+   │  /api/*
+   ▼
+Node.js 网关（Express 5 + TypeScript）   任务历史：data/tasks.json
+   │  HTTP
+   ├──▶ python：acestep-api（默认 127.0.0.1:8001，任务由上游排队）
+   └──▶ cpp：ace-server（默认 127.0.0.1:8080，由 Node 拉起，任务在网关排队）
+```
+
+浏览器只访问 Node 网关：音频经网关代理播放，推理服务的文件路径不会暴露给前端，推理服务也不需要开启跨域。
+
+## 功能
+
+- **三种生成模式**
+  - 一句话：用自然语言描述歌曲，语言模型自动补全描述、歌词和元数据
+  - 自定义：音乐描述、歌词、BPM / 调性 / 拍号 / 时长、参考音频、润色、随机示例
+  - 音频编辑：翻唱（cover）、局部重绘（repaint）、音轨分离（extract）、叠加音轨（lego）、编曲补全（complete）
+- **任务队列与历史**：排队位置、生成进度、失败原因；历史持久化到本地文件，刷新页面不丢失，可复用参数继续迭代
+- **试听**：每条结果有播放器、实时电平、进度拖动、下载、歌词与元数据
+- **服务面板**：推理服务状态、队列统计、模型列表与在线切换
+- **参数校验**：网关用 zod 校验所有输入，并把上游错误翻译成可读的中文提示
+
+两种后端的能力差异：
+
+| 能力 | python | cpp |
+|---|---|---|
+| 文生音乐、翻唱、重绘、叠加音轨 | 支持 | 支持 |
+| 音轨分离、编曲补全、参考音频 | 支持 | 不支持 |
+| 输出格式 | mp3 / flac / wav / wav32 / opus / aac | mp3 / wav |
+| 在线切换模型 | 支持 | 不支持（启动时固定） |
+| 随机示例 | 来自推理服务 | 平台内置 |
+
+## 目录结构
+
+```
+Acestep15/
+├── server/                     Express + TypeScript 网关
+│   ├── src/
+│   │   ├── backends/           推理后端抽象：python 与 cpp 两套实现
+│   │   │   └── cpp/            ace-server 客户端、进程管理、本地任务队列
+│   │   ├── clients/            acestep-api 的 HTTP 客户端
+│   │   ├── routes/             任务、音频代理、系统接口
+│   │   ├── schemas/            请求校验与上游响应结构
+│   │   ├── services/           任务状态归一化
+│   │   ├── store/              任务历史存储
+│   │   └── middleware/         统一错误处理
+│   └── tests/                  单元与端到端测试（模拟两种推理服务）
+├── web/                        React + Vite 前端
+│   └── src/
+│       ├── api/                网关请求与类型
+│       ├── components/         界面组件
+│       ├── hooks/              任务轮询、服务状态
+│       └── lib/                表单转换、格式化
+├── scripts/check-upstream.mjs  推理服务连通性检查
+├── docs/DEPLOY_ACESTEP.md      Python 推理服务部署指南
+├── docs/DEPLOY_ACESTEP_CPP.md  C++ 推理后端部署指南
+└── .env.example                平台配置模板
+```
+
+## 快速开始
+
+**前置条件**
+
+- Node.js ≥ 22.12（开发时使用 25.8）
+- 推理后端二选一：
+  - Python：按 [docs/DEPLOY_ACESTEP.md](docs/DEPLOY_ACESTEP.md) 部署 `acestep-api`
+  - C++：按 [docs/DEPLOY_ACESTEP_CPP.md](docs/DEPLOY_ACESTEP_CPP.md) 准备 `ace-server` 和 GGUF 模型
+
+**步骤**
+
+```bash
+# 1. 安装依赖
+npm install
+
+# 2. 创建配置文件（按需修改）
+copy .env.example .env        # Windows
+# cp .env.example .env        # Linux / macOS
+
+# 3. 确认推理服务可达
+npm run check:upstream
+
+# 4. 开发模式：网关 http://127.0.0.1:3001 ，界面 http://localhost:5173
+npm run dev
+
+# 5. 生产模式：构建后由网关在同一端口提供界面与 API
+npm run build
+npm start
+# 打开 http://127.0.0.1:3001
+```
+
+## 质量门禁
+
+打包或部署前必须在本地跑完，任一步失败都不允许发布：
+
+```bash
+npm run verify      # = lint + typecheck + test
+```
+
+| 命令 | 内容 |
+|---|---|
+| `npm run lint` | ESLint（server、web、scripts） |
+| `npm run typecheck` | 两个工作区的 `tsc --noEmit` |
+| `npm test` | 网关测试（含模拟上游的端到端测试）、前端测试 |
+
+## 网关 API
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/health/live` | 平台存活检查 |
+| GET | `/api/health` | 平台与推理服务状态（推理服务离线时返回 `degraded`，HTTP 仍为 200）；`cloudLlm` 字段报告云端模型是否已配置 |
+| GET | `/api/models` | DiT 与语言模型清单 |
+| POST | `/api/models/init` | 切换模型 |
+| GET | `/api/stats` | 推理服务队列统计 |
+| POST | `/api/tasks` | 创建任务（JSON 或 multipart 上传音频），返回 202 |
+| POST | `/api/tasks/query` | 批量查询任务进度 |
+| GET | `/api/tasks` | 历史列表（`limit`、`offset`） |
+| GET | `/api/tasks/:taskId` | 单个任务 |
+| DELETE | `/api/tasks/:taskId` | 从历史中移除（Python 后端不删除推理服务上的文件；C++ 后端会删除本地音频） |
+| DELETE | `/api/tasks` | 清空历史 |
+| GET | `/api/audio/:audioId` | 音频流，支持 Range；`?download=1&filename=名称` 触发下载 |
+| POST | `/api/format` | 润色描述与歌词（优先云端模型，其次本地语言模型，最后规则整理） |
+| POST | `/api/lyrics` | 歌词扩展 / 优化 |
+| POST | `/api/samples/random` | 随机示例 |
+
+创建任务的参数沿用推理服务的 snake_case 命名（如 `prompt`、`lyrics`、`audio_duration`、`task_type`），完整列表见 `server/src/schemas/taskSchemas.ts`。
+
+## 歌词扩展接口
+
+`POST /api/lyrics` 用来扩写或整理歌词，界面上的「扩展歌词」按钮调的就是它。歌词文本可以由**云端大模型**来写，也可以由本地推理服务的语言模型来写，两者都没有时退化成规则整理。
+
+`POST /api/format`（界面上的「润色」按钮）走同一套优先级：配置了云端密钥时由云端模型润色，否则用本地语言模型，本地没有语言模型时只做规则整理。
+
+请求：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `prompt` | string | 必填，音乐描述，写新词时的依据 |
+| `lyrics` | string | 现有歌词草稿，可为空 |
+| `language` | string | 人声语言，如 `zh`、`en` |
+| `duration` | number | 目标时长（秒），影响建议的段落数 |
+| `sections` | number | 期望段落数（2–12） |
+| `style` | `expand` / `polish` / `both` | 扩写、只整理段落，或两者都做 |
+
+响应：
+
+| 字段 | 说明 |
+|---|---|
+| `lyrics` | 处理后的歌词，统一了段落标签与空行 |
+| `caption` / `bpm` / `keyScale` / `timeSignature` / `duration` / `vocalLanguage` | 顺带返回的元数据 |
+| `engine` | `cloud` 表示由云端模型改写，`llm` 表示本地语言模型，`rule` 表示只做了规则整理 |
+| `note` | 说明这次做了什么 |
+
+三级降级顺序：
+
+1. **云端大模型**（配置了 `CLOUD_LLM_API_KEY`）：走 OpenAI 兼容的 `/chat/completions` 接口，模型按提示词输出结构化 JSON，平台再统一段落格式。
+2. **本地推理服务的语言模型**：Python 后端，或 C++ 后端配置了 `--lm`。
+3. **规则整理**：解析已有段落标签、按常见歌曲结构（主歌/副歌/桥段）排版、复用你写过的句子。规则模式不会凭空写新词。
+
+任何一级失败都会自动降级，并在 `note` 里说明原因。
+
+`/api/format` 的响应结构相同，也带 `engine` 与 `note`：`engine` 为 `cloud` 表示云端模型润色，`llm` 表示本地语言模型，`rule` 表示只整理了段落结构。
+
+```bash
+curl -X POST http://127.0.0.1:3001/api/lyrics \
+  -H 'Content-Type: application/json' \
+  -d '{"prompt":"温暖的独立民谣，木吉他与轻柔鼓点","lyrics":"[Verse 1]\n窗外的雨停了\n路灯亮起一片暖黄","language":"zh","duration":120,"style":"expand"}'
+```
+
+## 配置
+
+所有配置通过环境变量或根目录 `.env` 提供，详见 `.env.example`。
+
+| 变量 | 默认值 | 说明 |
+|---|---|---|
+| `HOST` / `PORT` | `127.0.0.1` / `3001` | 平台监听地址与端口 |
+| `INFERENCE_BACKEND` | `python` | 推理后端：`python` 或 `cpp` |
+| `ACESTEP_BASE_URL` | `http://127.0.0.1:8001` | Python 后端的推理服务地址 |
+| `ACESTEP_API_KEY` | 空 | Python 推理服务启用鉴权时填写相同密钥 |
+| `ACESTEP_TIMEOUT_MS` | `120000` | Python 后端普通接口超时 |
+| `ACESTEP_AUDIO_TIMEOUT_MS` | `600000` | Python 后端音频传输超时 |
+| `CPP_SERVER_BIN` | 空 | `ace-server` 可执行文件路径 |
+| `CPP_SERVER_HOST` / `CPP_SERVER_PORT` | `127.0.0.1` / `8080` | C++ 推理进程监听地址与端口 |
+| `CPP_MODEL_DIR` | `models` | GGUF 模型目录 |
+| `CPP_LM_MODEL` | 空 | 语言模型文件；留空则不加载语言模型 |
+| `CPP_EMBEDDING_MODEL` / `CPP_DIT_MODEL` / `CPP_VAE_MODEL` | 空 | 合成管线三个模型，必须同时配置 |
+| `CPP_MAX_BATCH` | `2` | 单次最多生成条数（1–9） |
+| `CPP_AUTO_START` | `true` | 是否由 Node 拉起推理进程 |
+| `CPP_STARTUP_TIMEOUT_MS` | `600000` | 等待推理进程就绪的超时 |
+| `CPP_REQUEST_TIMEOUT_MS` | `1800000` | 单次语言模型 / 合成请求的超时 |
+| `CPP_QUEUE_MAXSIZE` | `8` | 网关本地排队上限 |
+| `CLOUD_LLM_BASE_URL` | `https://api.openai.com/v1` | 云端大模型地址（OpenAI 兼容） |
+| `CLOUD_LLM_API_KEY` | 空 | 云端密钥；填了才启用云端歌词扩展 |
+| `CLOUD_LLM_MODEL` | `gpt-4o-mini` | 云端模型名 |
+| `CLOUD_LLM_TEMPERATURE` | `0.8` | 云端采样温度 |
+| `CLOUD_LLM_TIMEOUT_MS` | `60000` | 云端请求超时 |
+| `DATA_DIR` | `data` | 任务历史目录（C++ 后端的音频保存在其下的 `audio/`） |
+| `HISTORY_LIMIT` | `500` | 最多保留的历史任务数 |
+| `MAX_UPLOAD_MB` | `200` | 单个上传音频的大小上限 |
+| `CORS_ORIGINS` | 空 | 允许跨域访问 API 的来源，留空表示仅同源 |
+| `LOG_LEVEL` | `info` | 日志级别 |
+| `WEB_DIST_DIR` | `web/dist` | 前端构建产物目录 |
+
+C++ 后端其余参数（码率、VAE 分块、附加启动参数等）见 `.env.example` 与 [docs/DEPLOY_ACESTEP_CPP.md](docs/DEPLOY_ACESTEP_CPP.md)。
+
+## 与官方 Gradio 界面的差异
+
+本平台覆盖了 Gradio 界面的全部生成模式与核心参数，以下功能暂未包含，仍需使用官方 Gradio 界面或直接调用推理服务：
+
+- LoRA 训练（数据集构建、训练、导出）与运行时 LoRA 适配器选择
+- 质量评分、LRC 歌词时间戳、LM Codes 提示
+- 音频理解（从音频提取 BPM、调性、拍号）
+
+## 安全说明
+
+- 平台**没有内置登录鉴权**，默认只监听 `127.0.0.1`。需要多人或公网访问时，请放在带鉴权的反向代理后面，不要直接暴露端口。
+- 音频代理只允许访问任务历史中记录的文件（通过不透明的音频 ID），无法用任意路径读取推理服务上的文件。
+- 上传音频会先缓存在网关内存中再转发，文件越大占用内存越多，请按机器内存调整 `MAX_UPLOAD_MB`。
+- Python 后端：从历史中删除任务不会删除推理服务上的音频文件，文件由推理服务按其自身策略清理。
+- C++ 后端：生成的音频保存在 `data/audio/`；从历史中删除任务时会一并删除，超过 `HISTORY_LIMIT` 被淘汰的任务音频不会自动清理。`ace-server` 本身没有鉴权，只监听本机。

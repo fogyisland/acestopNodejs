@@ -1,0 +1,121 @@
+# 部署 ACE-Step 1.5 推理服务
+
+Node.js 平台通过 HTTP 调用官方的 `acestep-api` 服务。本文说明如何把它跑起来。内容依据官方仓库 [ACE-Music/ACE-Step-1.5](https://github.com/ACE-Music/ACE-Step-1.5) 的 README、API 文档与 `acestep/api` 源码整理。
+
+## 1. 环境要求
+
+- Python 3.11–3.12
+- 推荐使用 CUDA 显卡；也支持 Apple MPS、AMD ROCm、Intel XPU 和纯 CPU
+- 首次启动会自动下载模型，需要稳定的网络和足够的磁盘空间
+
+> 当前机器的 `python --version` 是 3.10.6，低于要求。使用下面的 uv 方式安装时，uv 会自带合适的 Python（`uv python install 3.12`），不需要改动系统 Python。
+
+## 2. 选择安装方式
+
+### 方式 A：Windows 便携包（推荐，依赖已预装）
+
+1. 下载 <https://files.acemusic.ai/acemusic/win/ACE-Step-1.5.7z> 并解压
+2. 在解压目录运行 `start_api_server.bat`
+3. 首次启动会下载模型，耐心等待
+
+### 方式 B：源码安装（Windows / Linux / macOS）
+
+```bash
+# 安装 uv
+# Linux / macOS:
+curl -LsSf https://astral.sh/uv/install.sh | sh
+# Windows PowerShell:
+powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+
+# 克隆并安装依赖
+git clone https://github.com/ACE-Step/ACE-Step-1.5.git
+cd ACE-Step-1.5
+uv python install 3.12
+uv sync
+
+# 启动 REST API 服务（默认 http://127.0.0.1:8001）
+uv run acestep-api
+```
+
+也可以用仓库自带的启动脚本：`start_api_server.bat`（Windows）、`start_api_server.sh`（Linux）、`start_api_server_macos.sh`（macOS）。
+
+> 推理服务的队列和任务状态都在内存里，**必须单进程运行**（官方启动方式已固定 `workers=1`）。不要用多 worker 的方式横向扩展。
+
+## 3. 按显存选择模型
+
+摘自官方 README 的建议，平台会自动适配：
+
+| 显存 | DiT 模型 | 语言模型 | 说明 |
+|---|---|---|---|
+| ≤ 6 GB | 2B turbo | 不启用 | INT8 量化 + 全部卸载到 CPU |
+| 6–8 GB | 2B turbo | `acestep-5Hz-lm-0.6B` | PyTorch 后端 |
+| 8–16 GB | 2B turbo / sft | `acestep-5Hz-lm-0.6B` / `1.7B` | vllm 后端 |
+| 16–20 GB | 2B sft 或 XL turbo | `acestep-5Hz-lm-1.7B` | XL 需要卸载到 CPU |
+| 20–24 GB | XL turbo / sft | `acestep-5Hz-lm-1.7B` | XL 可完整放入显存 |
+| ≥ 24 GB | XL sft | `acestep-5Hz-lm-4B` | 最佳质量 |
+
+注意：`extract`、`lego`、`complete` 三种音频编辑模式只支持 Base 模型。
+
+## 4. 常用配置
+
+在 ACE-Step 仓库根目录创建 `.env`（可从 `.env.example` 复制），更新仓库时配置会保留。
+
+| 变量 | 默认值 | 说明 |
+|---|---|---|
+| `ACESTEP_API_HOST` | `127.0.0.1` | 监听地址 |
+| `ACESTEP_API_PORT` | `8001` | 监听端口 |
+| `ACESTEP_API_KEY` | 空 | API 密钥；设置后所有接口都需要鉴权 |
+| `ACESTEP_CONFIG_PATH` | `acestep-v15-turbo` | 主 DiT 模型 |
+| `ACESTEP_CONFIG_PATH2` / `ACESTEP_CONFIG_PATH3` | 空 | 额外加载的 DiT 模型，之后可在平台里切换 |
+| `ACESTEP_LM_MODEL_PATH` | `acestep-5Hz-lm-0.6B` | 5Hz 语言模型 |
+| `ACESTEP_LM_BACKEND` | `vllm` | 语言模型后端：`vllm` 或 `pt` |
+| `ACESTEP_INIT_LLM` | 自动 | 是否在启动时加载语言模型 |
+| `ACESTEP_OFFLOAD_TO_CPU` | `false` | 空闲时把模型卸载到 CPU，降低显存占用 |
+| `ACESTEP_QUEUE_MAXSIZE` | `200` | 任务队列上限 |
+| `ACESTEP_DOWNLOAD_SOURCE` | `auto` | 模型下载源：`auto`、`huggingface`、`modelscope` |
+
+等价的命令行参数（`uv run acestep-api --help`）：
+
+```bash
+uv run acestep-api --host 127.0.0.1 --port 8001 --api-key 你的密钥 --lm-model-path acestep-5Hz-lm-0.6B --init-llm
+```
+
+国内网络下载模型慢时，加上 `--download-source modelscope` 或设置 `ACESTEP_DOWNLOAD_SOURCE=modelscope`。
+
+## 5. 验证连通性
+
+```bash
+# 在 Node 平台目录
+npm run check:upstream
+```
+
+脚本会检查 `/health`，并打印已加载的模型；配置了 API Key 时还会校验密钥是否正确。
+
+也可以直接请求：
+
+```bash
+curl http://127.0.0.1:8001/health
+```
+
+## 6. 与平台对接
+
+| 场景 | 推理服务配置 | 平台配置 |
+|---|---|---|
+| 默认 | 无 | `ACESTEP_BASE_URL=http://127.0.0.1:8001` |
+| 改了端口 | `ACESTEP_API_PORT=9001` | `ACESTEP_BASE_URL=http://127.0.0.1:9001` |
+| 启用密钥 | `ACESTEP_API_KEY=你的密钥` | `ACESTEP_API_KEY=你的密钥` |
+| 推理服务在另一台机器 | `ACESTEP_API_HOST=0.0.0.0` | `ACESTEP_BASE_URL=http://那台机器的IP:8001` |
+
+推理服务与平台不在同一台机器时，务必设置 `ACESTEP_API_KEY`，并只在内网开放端口。
+
+## 7. 常见问题
+
+| 现象 | 原因与处理 |
+|---|---|
+| 平台提示“无法连接 ACE-Step 推理服务” | 服务未启动或端口不一致。先 `npm run check:upstream`，再核对 `ACESTEP_BASE_URL` |
+| 平台提示“API Key 校验失败” | 两边的 `ACESTEP_API_KEY` 不一致，或只在一侧配置 |
+| 一句话生成 / 润色报错“LLM not initialized” | 显存不足时语言模型默认不加载。设置 `ACESTEP_INIT_LLM=true` 或加 `--init-llm`，显存不够就换 0.6B 模型或开启 `ACESTEP_OFFLOAD_TO_CPU` |
+| 提交任务返回“队列已满” | 并发任务超过 `ACESTEP_QUEUE_MAXSIZE`，等待队列消化或调大上限 |
+| 显存溢出（CUDA out of memory） | 减少生成数量、换更小的语言模型、开启卸载，或改用显存要求更低的模型 |
+| 模型下载中断或很慢 | 换下载源（`modelscope`），或删除损坏的目录后重新启动 |
+| 平台里看不到刚生成的任务 | 推理服务重启会清空内存中的任务，平台会把这类任务标记为“已丢失”，重新提交即可 |

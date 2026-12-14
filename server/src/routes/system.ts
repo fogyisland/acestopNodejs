@@ -1,0 +1,82 @@
+import { Router } from 'express';
+import type { InferenceBackend } from '../backends/types.js';
+import { parseBody } from '../middleware/validate.js';
+import { lyricsRequestSchema } from '../schemas/lyricsSchemas.js';
+import { formatInputSchema, initModelSchema, randomSampleSchema } from '../schemas/taskSchemas.js';
+import type { LyricsService } from '../services/lyricsService.js';
+
+/** 云端大模型状态（不包含密钥本身） */
+export interface CloudLlmStatus {
+  /** 是否配置了云端密钥 */
+  configured: boolean;
+  /** 配置的模型名 */
+  model: string;
+}
+
+export interface SystemRouterDependencies {
+  backend: InferenceBackend;
+  lyricsService: LyricsService;
+  cloudLlm: CloudLlmStatus;
+}
+
+/** 系统类接口：健康检查、模型、统计、润色、歌词扩展、随机示例，全部委托给推理后端 */
+export function createSystemRouter({ backend, lyricsService, cloudLlm }: SystemRouterDependencies): Router {
+  const router = Router();
+
+  router.get('/health/live', (_req, res) => {
+    res.json({
+      status: 'ok',
+      service: 'acestep15-node-platform',
+      uptimeSeconds: Math.round(process.uptime()),
+      timestamp: Date.now(),
+    });
+  });
+
+  // 平台自身的健康检查始终返回 200，用 status 字段表达推理服务是否可用，方便界面展示
+  router.get('/health', async (_req, res) => {
+    const startedAt = Date.now();
+    const platform = {
+      service: 'acestep15-node-platform',
+      uptimeSeconds: Math.round(process.uptime()),
+    };
+
+    const result = await backend.checkHealth();
+    res.json({
+      status: result.reachable ? 'ok' : 'degraded',
+      platform,
+      upstream: { ...result, latencyMs: Date.now() - startedAt },
+      cloudLlm,
+    });
+  });
+
+  router.get('/models', async (_req, res) => {
+    res.json(await backend.listModels());
+  });
+
+  router.post('/models/init', async (req, res) => {
+    const input = parseBody(initModelSchema, req.body, '模型切换参数校验失败');
+    res.json(await backend.initModel(input));
+  });
+
+  router.get('/stats', async (_req, res) => {
+    res.json(await backend.stats());
+  });
+
+  router.post('/format', async (req, res) => {
+    const input = parseBody(formatInputSchema, req.body, '润色参数校验失败');
+    res.json(await lyricsService.format(input));
+  });
+
+  // 歌词扩展 / 优化：优先云端大模型，其次本地语言模型，最后规则整理
+  router.post('/lyrics', async (req, res) => {
+    const input = parseBody(lyricsRequestSchema, req.body, '歌词参数校验失败');
+    res.json(await lyricsService.expand(input));
+  });
+
+  router.post('/samples/random', async (req, res) => {
+    const { sampleType } = parseBody(randomSampleSchema, req.body ?? {}, '随机示例参数校验失败');
+    res.json(await backend.randomSample(sampleType));
+  });
+
+  return router;
+}

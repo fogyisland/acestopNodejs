@@ -1,0 +1,117 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import cors from 'cors';
+import express, { type Express, type RequestHandler } from 'express';
+import type { Logger } from 'pino';
+import { pinoHttp } from 'pino-http';
+import type { InferenceBackend } from './backends/types.js';
+import type { AppConfig } from './config.js';
+import { CloudLlmClient } from './llm/cloudLlmClient.js';
+import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
+import { createApiRouter } from './routes/index.js';
+import { LyricsService } from './services/lyricsService.js';
+import type { TaskStore } from './store/taskStore.js';
+
+export interface AppDependencies {
+  config: AppConfig;
+  logger: Logger;
+  backend: InferenceBackend;
+  store: TaskStore;
+}
+
+const JSON_BODY_LIMIT = '2mb';
+
+function securityHeaders(): RequestHandler {
+  return (_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'same-origin');
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    next();
+  };
+}
+
+/** 生产模式下由同一端口提供前端构建产物；未构建时只提供 API */
+function mountWebClient(app: Express, config: AppConfig, logger: Logger): void {
+  const indexPath = join(config.webDistDir, 'index.html');
+  if (!existsSync(indexPath)) {
+    logger.info({ webDistDir: config.webDistDir }, '未找到前端构建产物，仅提供 API 服务');
+    return;
+  }
+
+  app.use(express.static(config.webDistDir, { index: false, maxAge: '1h' }));
+  app.use((req, res, next) => {
+    if ((req.method !== 'GET' && req.method !== 'HEAD') || req.path.startsWith('/api')) {
+      next();
+      return;
+    }
+    res.sendFile(indexPath);
+  });
+}
+
+export function createApp(dependencies: AppDependencies): Express {
+  const { config, logger, backend, store } = dependencies;
+  const app = express();
+
+  // 配了云端密钥就启用云端歌词扩展，否则用本地推理服务的语言模型
+  const cloud =
+    config.cloud.apiKey.length > 0
+      ? new CloudLlmClient({
+          baseUrl: config.cloud.baseUrl,
+          apiKey: config.cloud.apiKey,
+          model: config.cloud.model,
+          temperature: config.cloud.temperature,
+          timeoutMs: config.cloud.timeoutMs,
+          logger,
+        })
+      : null;
+  const lyricsService = new LyricsService({ backend, cloud, logger });
+
+  app.disable('x-powered-by');
+  app.use(securityHeaders());
+  app.use(
+    pinoHttp({
+      logger,
+      // 健康检查接口被前端定时轮询，不逐条记录请求日志
+      autoLogging: { ignore: (req) => req.url === '/api/health' || req.url === '/api/health/live' },
+      customLogLevel: (_req, res, error) => {
+        if (error !== undefined || res.statusCode >= 500) return 'error';
+        if (res.statusCode >= 400) return 'warn';
+        return 'info';
+      },
+    }),
+  );
+
+  if (config.corsOrigins.length > 0) {
+    app.use(
+      cors({
+        origin: config.corsOrigins,
+        methods: ['GET', 'POST', 'DELETE', 'OPTIONS'],
+        allowedHeaders: ['Content-Type', 'Range'],
+        exposedHeaders: ['Content-Range', 'Accept-Ranges', 'Content-Disposition', 'Content-Length'],
+      }),
+    );
+  }
+
+  app.use(express.json({ limit: JSON_BODY_LIMIT }));
+  app.use(express.urlencoded({ extended: false, limit: JSON_BODY_LIMIT }));
+
+  app.use(
+    '/api',
+    createApiRouter({
+      backend,
+      store,
+      logger,
+      maxUploadBytes: config.maxUploadBytes,
+      lyricsService,
+      cloudLlm: {
+        configured: cloud !== null,
+        model: config.cloud.model,
+      },
+    }),
+  );
+  mountWebClient(app, config, logger);
+  app.use(notFoundHandler());
+  app.use(errorHandler(logger));
+
+  return app;
+}

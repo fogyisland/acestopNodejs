@@ -1,0 +1,111 @@
+@import "tailwindcss";
+
+/*
+ * 设计方向：夜间录音棚的走带台。
+ * 墨绿锤纹机身 + 奶油色丝印文字 + 琥珀色电平灯，数字一律用等宽字体。
+ */
+@theme {
+  --color-ink: #0d120f;
+  --color-panel: #151c17;
+  --color-panel-2: #1c251f;
+  --color-line: #2a372e;
+  --color-silk: #ebe6d6;
+  --color-dim: #9aa89d;
+  --color-amber: #ffb224;
+  --color-signal: #58d39b;
+  --color-rec: #ff5b47;
+
+  --font-sans:
+    "HarmonyOS Sans SC", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC",
+    "Source Han Sans SC", system-ui, sans-serif;
+  --font-mono:
+    "IBM Plex Mono", ui-monospace, "Cascadia Mono", Consolas, "Microsoft YaHei UI", monospace;
+
+  --radius-sm: 2px;
+}
+
+@layer base {
+  :root {
+    color-scheme: dark;
+  }
+
+  html {
+    background-color: var(--color-ink);
+  }
+
+  body {
+    margin: 0;
+    min-height: 100dvh;
+    background-color: var(--color-ink);
+    color: var(--color-silk);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-amber);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background-color: var(--color-amber);
+    color: var(--color-ink);
+  }
+
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+}
+
+/* 播放进度条：已播放部分为琥珀色，轨道与面板分隔线同色 */
+input[type='range'] {
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type='range']::-webkit-slider-runnable-track {
+  height: 4px;
+  background: linear-gradient(
+    to right,
+    var(--color-amber) var(--range-progress, 0%),
+    var(--color-line) var(--range-progress, 0%)
+  );
+}
+
+input[type='range']::-webkit-slider-thumb {
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  margin-top: -4px;
+  border-radius: 0;
+  background: var(--color-amber);
+}
+
+input[type='range']::-moz-range-track {
+  height: 4px;
+  background: linear-gradient(
+    to right,
+    var(--color-amber) var(--range-progress, 0%),
+    var(--color-line) var(--range-progress, 0%)
+  );
+}
+
+input[type='range']::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border: 0;
+  border-radius: 0;
+  background: var(--color-amber);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
