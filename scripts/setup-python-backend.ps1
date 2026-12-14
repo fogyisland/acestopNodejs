@@ -60,6 +60,50 @@ function Get-PortablePython {
     return $null
 }
 
+# ---------------------------------------------------------------------------
+# 克隆官方仓库
+# ---------------------------------------------------------------------------
+
+# Windows 的 git 走 schannel + HTTP/2 时经常中途断流（RPC failed / early EOF），
+# 强制 HTTP/1.1 并放宽限速，再重试几次。
+function Invoke-RobustClone {
+    param([string] $Url, [string] $Dir, [int] $Attempts = 3)
+    for ($attempt = 1; $attempt -le $Attempts; $attempt++) {
+        Write-Host "    尝试 $attempt/$Attempts ..."
+        & git -c http.version=HTTP/1.1 -c http.postBuffer=524288000 `
+               -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=600 `
+               clone --depth 1 $Url $Dir
+        if ($LASTEXITCODE -eq 0) { return $true }
+        if (Test-Path $Dir) { Remove-Item $Dir -Recurse -Force -ErrorAction SilentlyContinue }
+        if ($attempt -lt $Attempts) { Start-Sleep -Seconds (5 * $attempt) }
+    }
+    return $false
+}
+
+# 兜底：直接下载源码压缩包（普通 HTTPS，比 git 协议稳）
+function Invoke-TarballFallback {
+    param([string] $Dir)
+    $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("acestep-src-" + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+    try {
+        $archive = Join-Path $tmp 'src.zip'
+        Invoke-WebRequest -Uri 'https://codeload.github.com/ACE-Step/ACE-Step-1.5/zip/refs/heads/main' `
+            -OutFile $archive -UseBasicParsing -TimeoutSec 600
+        Expand-Archive -Path $archive -DestinationPath $tmp -Force
+        $extracted = Get-ChildItem $tmp -Directory | Where-Object { $_.Name -like 'ACE-Step-1.5*' } | Select-Object -First 1
+        if (-not $extracted) { return $false }
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $Dir) | Out-Null
+        Move-Item $extracted.FullName $Dir
+        Set-Content -Path (Join-Path $Dir '.from-tarball') -Value '1' -Encoding ASCII
+        return $true
+    } catch {
+        Write-Host "    源码包下载失败：$($_.Exception.Message)" -ForegroundColor Red
+        return $false
+    } finally {
+        Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
 Write-Host '==> 检查 uv'
 try {
     $uvVersion = (& uv --version) 2>$null
@@ -96,12 +140,24 @@ Write-Host "==> portable Python：$portablePython"
 
 if ($Update) {
     Write-Host '==> 更新官方仓库'
-    if (-not (Test-Path (Join-Path $repoDir '.git'))) {
+    if (-not (Test-Path $repoDir)) {
         Write-Host "错误：找不到 $repoDir，先不带 -Update 跑一次" -ForegroundColor Red
         exit 1
     }
-    Push-Location $repoDir
-    try { & git pull --ff-only } finally { Pop-Location }
+    if (Test-Path (Join-Path $repoDir '.from-tarball')) {
+        # 压缩包装的源码不是完整 git 仓库，重新下载一份（本地改动会丢）
+        Write-Host '    之前是用压缩包装的，重新下载最新源码'
+        Remove-Item $repoDir -Recurse -Force -ErrorAction SilentlyContinue
+        if (-not (Invoke-RobustClone -Url $upstream -Dir $repoDir)) {
+            if (-not (Invoke-TarballFallback -Dir $repoDir)) {
+                Write-Host '错误：更新失败，git 克隆和压缩包下载都没成功，请检查网络后重试。' -ForegroundColor Red
+                exit 1
+            }
+        }
+    } else {
+        Push-Location $repoDir
+        try { & git pull --ff-only } finally { Pop-Location }
+    }
 } else {
     Write-Host "==> 克隆官方仓库到 $repoDir"
     New-Item -ItemType Directory -Force -Path $workDir | Out-Null
@@ -109,9 +165,28 @@ if ($Update) {
         Write-Host '    已存在，先拉取最新代码'
         Push-Location $repoDir
         try { & git pull --ff-only } finally { Pop-Location }
+    } elseif (Test-Path $repoDir) {
+        Write-Host '    目录已存在但不是 git 仓库，重新下载'
+        Remove-Item $repoDir -Recurse -Force -ErrorAction SilentlyContinue
+        if (-not (Invoke-RobustClone -Url $upstream -Dir $repoDir)) {
+            if (-not (Invoke-TarballFallback -Dir $repoDir)) {
+                Write-Host '错误：克隆失败，git 克隆和压缩包下载都没成功。' -ForegroundColor Red
+                Write-Host '      可以手动下载 https://github.com/ACE-Step/ACE-Step-1.5/archive/refs/heads/main.zip' -ForegroundColor Yellow
+                Write-Host "      解压到 $repoDir 后重新运行本脚本。" -ForegroundColor Yellow
+                exit 1
+            }
+            Write-Host '    已改用源码压缩包（git 克隆失败时的兜底）'
+        }
     } else {
-        & git clone --depth 1 $upstream $repoDir
-        if ($LASTEXITCODE -ne 0) { Write-Host '克隆失败' -ForegroundColor Red; exit 1 }
+        if (-not (Invoke-RobustClone -Url $upstream -Dir $repoDir)) {
+            if (-not (Invoke-TarballFallback -Dir $repoDir)) {
+                Write-Host '错误：克隆失败，git 克隆和压缩包下载都没成功。' -ForegroundColor Red
+                Write-Host '      可以手动下载 https://github.com/ACE-Step/ACE-Step-1.5/archive/refs/heads/main.zip' -ForegroundColor Yellow
+                Write-Host "      解压到 $repoDir 后重新运行本脚本。" -ForegroundColor Yellow
+                exit 1
+            }
+            Write-Host '    已改用源码压缩包（git 克隆失败时的兜底）'
+        }
     }
 }
 

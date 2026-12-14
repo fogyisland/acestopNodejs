@@ -7,6 +7,7 @@ export type ErrorCode =
   | 'UPSTREAM_ERROR'
   | 'UPSTREAM_UNAVAILABLE'
   | 'UPSTREAM_TIMEOUT'
+  | 'PYTHON_WORKDIR_MISSING'
   | 'INTERNAL_ERROR';
 
 export interface AppErrorOptions {

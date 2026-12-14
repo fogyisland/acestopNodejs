@@ -108,10 +108,15 @@ export class PythonBackend implements InferenceBackend {
       };
     } catch (error) {
       const appError = toAppError(error);
+      // 托管模式下拉起失败的原因比「连接被拒绝」有用得多
+      const startError = this.manager?.getLastStartError();
       return {
         reachable: false,
         backend: 'python',
-        error: { code: appError.code, message: appError.message },
+        error: {
+          code: appError.code,
+          message: startError ?? appError.message,
+        },
         address: this.client.baseUrl,
       };
     }

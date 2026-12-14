@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Logger } from 'pino';
 import { AppError } from '../errors.js';
@@ -38,6 +39,7 @@ export class PythonServiceManager {
   private isStopping = false;
   private ready = false;
   private outputBuffer = '';
+  private lastStartError: string | null = null;
   private readonly recentLines: string[] = [];
 
   constructor(options: PythonServiceManagerOptions) {
@@ -50,6 +52,11 @@ export class PythonServiceManager {
 
   isReady(): boolean {
     return this.ready && this.isRunning();
+  }
+
+  /** 最近一次拉起失败的原因；健康检查不通时用它给出可操作的提示 */
+  getLastStartError(): string | null {
+    return this.lastStartError;
   }
 
   getRecentOutput(): readonly string[] {
@@ -139,7 +146,16 @@ export class PythonServiceManager {
     const { command, args, cwd, logger } = this.options;
     if (this.isRunning()) await this.stop();
 
+    // 目录不存在时 spawn 会抛 ENOENT，报错信息完全看不出原因，
+    // 这里提前检查，给出能照着做的提示。
+    if (!existsSync(cwd)) {
+      const message = `托管目录不存在：${cwd}。请先运行 scripts/setup-python-backend.ps1（Linux/macOS 用 .sh）准备推理环境。`;
+      this.lastStartError = message;
+      throw new AppError(message, 500, 'PYTHON_WORKDIR_MISSING');
+    }
+
     logger.info({ command, args, cwd }, '正在自动拉起 Python 推理服务（平台托管模式）');
+    this.lastStartError = null;
     const child = spawn(command, args, {
       cwd,
       stdio: ['ignore', 'pipe', 'pipe'],

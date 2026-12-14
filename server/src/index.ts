@@ -37,7 +37,16 @@ async function main(): Promise<void> {
   await cloudSettings.init();
 
   const backend = await createBackend({ config, store, logger });
-  await backend.start();
+  try {
+    await backend.start();
+  } catch (error: unknown) {
+    // 推理服务没起来不该让整个平台挂掉：界面还能打开，
+    // 服务面板会显示具体原因（缺环境、端口占用等）。
+    logger.error(
+      { reason: error instanceof Error ? error.message : String(error) },
+      '推理服务启动失败，平台以降级模式继续运行',
+    );
+  }
 
   // 可切换后端：界面可以在 python 与 cpp 之间切换，切换时只保留一个后端占用显存
   const switchable = new SwitchableBackend({

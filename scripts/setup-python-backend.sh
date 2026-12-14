@@ -65,6 +65,44 @@ done
 
 export UV_CACHE_DIR="$CACHE_DIR"
 
+# git 走 HTTP/2 时经常中途断流（RPC failed / early EOF），
+# 强制 HTTP/1.1 并放宽限速，再重试几次
+clone_upstream() {
+  local url="$1" dir="$2" attempt
+  for attempt in 1 2 3; do
+    echo "    尝试 $attempt/3 ..."
+    if git -c http.version=HTTP/1.1 -c http.postBuffer=524288000 \
+           -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=600 \
+           clone --depth 1 "$url" "$dir"; then
+      return 0
+    fi
+    rm -rf "$dir"
+    [[ "$attempt" -lt 3 ]] && sleep $(( attempt * 5 ))
+  done
+  return 1
+}
+
+# 兜底：直接下载源码压缩包（普通 HTTPS，比 git 协议稳）
+fetch_tarball() {
+  local dir="$1" tmp src
+  tmp="$(mktemp -d)"
+  if curl -fsSL --retry 3 -o "$tmp/src.tar.gz" \
+      "https://codeload.github.com/ACE-Step/ACE-Step-1.5/tar.gz/refs/heads/main"; then
+    mkdir -p "$tmp/extract"
+    tar -xzf "$tmp/src.tar.gz" -C "$tmp/extract"
+    src="$(find "$tmp/extract" -maxdepth 1 -mindepth 1 -type d | head -n 1)"
+    if [[ -n "$src" ]]; then
+      mkdir -p "$(dirname "$dir")"
+      mv "$src" "$dir"
+      touch "$dir/.from-tarball"
+      rm -rf "$tmp"
+      return 0
+    fi
+  fi
+  rm -rf "$tmp"
+  return 1
+}
+
 # 在目录里找 uv 装出来的 portable Python（只认带补丁号的真实目录，
 # 跳过 cpython-3.12 这种指向它的软链接）
 find_portable_python() {
@@ -109,8 +147,22 @@ echo "==> portable Python：$PORTABLE_PYTHON"
 
 if [[ "$UPDATE_ONLY" == "true" ]]; then
   echo "==> 更新官方仓库"
-  cd "$REPO_DIR"
-  git pull --ff-only
+  if [[ ! -d "$REPO_DIR" ]]; then
+    echo "错误：找不到 $REPO_DIR，先不带 --update 跑一次" >&2
+    exit 1
+  fi
+  if [[ -f "$REPO_DIR/.from-tarball" ]]; then
+    # 压缩包装的源码不是完整 git 仓库，重新下载一份（本地改动会丢）
+    echo "    之前是用压缩包装的，重新下载最新源码"
+    rm -rf "$REPO_DIR"
+    if ! clone_upstream "$UPSTREAM" "$REPO_DIR" && ! fetch_tarball "$REPO_DIR"; then
+      echo "错误：更新失败，git 克隆和压缩包下载都没成功，请检查网络后重试。" >&2
+      exit 1
+    fi
+  else
+    cd "$REPO_DIR"
+    git pull --ff-only
+  fi
 else
   echo "==> 克隆官方仓库到 ${REPO_DIR}"
   mkdir -p "$WORK_DIR"
@@ -118,7 +170,19 @@ else
     echo "    已存在，先拉取最新代码"
     cd "$REPO_DIR" && git pull --ff-only
   else
-    git clone --depth 1 "$UPSTREAM" "$REPO_DIR"
+    if [[ -d "$REPO_DIR" ]]; then
+      echo "    目录已存在但不是 git 仓库，重新下载"
+      rm -rf "$REPO_DIR"
+    fi
+    if ! clone_upstream "$UPSTREAM" "$REPO_DIR"; then
+      if ! fetch_tarball "$REPO_DIR"; then
+        echo "错误：克隆失败，git 克隆和压缩包下载都没成功。" >&2
+        echo "      可以手动下载 https://github.com/ACE-Step/ACE-Step-1.5/archive/refs/heads/main.zip" >&2
+        echo "      解压到 $REPO_DIR 后重新运行本脚本。" >&2
+        exit 1
+      fi
+      echo "    已改用源码压缩包（git 克隆失败时的兜底）"
+    fi
   fi
 fi
 
