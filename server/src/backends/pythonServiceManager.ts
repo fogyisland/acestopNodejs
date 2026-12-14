@@ -139,7 +139,7 @@ export class PythonServiceManager {
     const { command, args, cwd, logger } = this.options;
     if (this.isRunning()) await this.stop();
 
-    logger.info({ command, args, cwd }, '正在拉起 Python 推理服务');
+    logger.info({ command, args, cwd }, '正在自动拉起 Python 推理服务（平台托管模式）');
     const child = spawn(command, args, {
       cwd,
       stdio: ['ignore', 'pipe', 'pipe'],

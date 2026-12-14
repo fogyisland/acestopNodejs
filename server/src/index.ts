@@ -49,7 +49,15 @@ async function main(): Promise<void> {
   const app = createApp({ config, logger, backend: switchable, switchable, store, cloudSettings });
   const server: Server = app.listen(config.port, config.host, () => {
     logger.info(
-      { host: config.host, port: config.port, backend: config.inference.backend, nodeEnv: config.nodeEnv },
+      {
+        host: config.host,
+        port: config.port,
+        backend: config.inference.backend,
+        nodeEnv: config.nodeEnv,
+        inference: config.pythonManaged.managed
+          ? '平台托管，推理服务由平台自动拉起'
+          : '外部部署，需要自行启动推理服务',
+      },
       'ACE-Step 1.5 Node.js 平台已启动',
     );
   });
