@@ -6,6 +6,9 @@
 #   ./scripts/install.sh --help
 #
 # 脚本做的事：检查 Node → 安装依赖 → 生成 .env（端口可配）→ 构建 → 启动平台。
+#
+# 加 --setup-backend 时，会顺便调 scripts/setup-python-backend.sh 把 Python 推理服务
+# 也装好（portable Python + 依赖 + 模型），机器上不需要预装 Python，也不需要 CUDA Toolkit。
 
 set -euo pipefail
 
@@ -23,6 +26,7 @@ SKIP_INSTALL="false"
 SKIP_BUILD="false"
 NO_START="false"
 WITH_VERIFY="false"
+SETUP_BACKEND="false"
 
 usage() {
   cat <<'EOF'
@@ -38,11 +42,13 @@ usage() {
   --skip-install         跳过 npm ci
   --skip-build           跳过 npm run build
   --with-verify          安装后跑一次 npm run verify
+  --setup-backend        顺便把 Python 推理服务也装好（下载约 19 GB）
   --no-start             只安装不启动
   -h, --help             显示本帮助
 
 示例：
   ./scripts/install.sh --port 8080 --backend python --python-port 9001
+  ./scripts/install.sh --backend python --setup-backend
 EOF
 }
 
@@ -58,6 +64,7 @@ while [[ $# -gt 0 ]]; do
     --skip-install) SKIP_INSTALL="true"; shift ;;
     --skip-build) SKIP_BUILD="true"; shift ;;
     --with-verify) WITH_VERIFY="true"; shift ;;
+    --setup-backend) SETUP_BACKEND="true"; shift ;;
     --no-start) NO_START="true"; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "未知参数：$1" >&2; usage; exit 1 ;;
@@ -116,6 +123,20 @@ else
 fi
 
 mkdir -p "$DATA_DIR"
+
+if [[ "$SETUP_BACKEND" == "true" ]]; then
+  if [[ "$BACKEND" != "python" ]]; then
+    echo ''
+    echo '注意：--setup-backend 只对 Python 后端有效，当前选的是 cpp，已跳过。'
+  else
+    echo ''
+    echo '==> 准备 Python 推理服务（portable Python + 依赖 + 模型）'
+    echo '    这一步会下载约 19 GB（依赖 8 GB + 模型 11 GB），请确保磁盘够用。'
+    if ! "$SCRIPT_DIR/setup-python-backend.sh"; then
+      echo 'Python 推理服务准备失败，平台仍可安装，但推理后端需要手动处理。' >&2
+    fi
+  fi
+fi
 
 if [[ "$BACKEND" == "cpp" ]]; then
   if [[ -z "$(grep -E '^CPP_SERVER_BIN=.+' .env | cut -d= -f2-)" ]]; then

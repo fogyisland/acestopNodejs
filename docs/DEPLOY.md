@@ -45,6 +45,10 @@ powershell -ExecutionPolicy ByPass -File scripts\install.ps1 -Port 3001 -Backend
 4. `npm run build` 构建网关与前端
 5. 启动平台（`--no-start` 可以只装不启）
 
+加 `--setup-backend` / `-SetupBackend` 时，会多一步：把 Python 推理服务也装好
+（portable Python + 依赖 + 模型，约 19 GB 下载），机器上**不需要预装 Python，也不需要 CUDA Toolkit**，
+只要有 NVIDIA 驱动即可。
+
 ### 安装脚本的参数
 
 | 参数 | Linux / macOS | Windows | 默认 | 说明 |
@@ -59,6 +63,7 @@ powershell -ExecutionPolicy ByPass -File scripts\install.ps1 -Port 3001 -Backend
 | 跳过依赖安装 | `--skip-install` | `-SkipInstall` | — | 已经装过依赖时用 |
 | 跳过构建 | `--skip-build` | `-SkipBuild` | — | 用已构建产物时用 |
 | 附带质量检查 | `--with-verify` | `-WithVerify` | — | 安装后跑一次 `npm run verify` |
+| 一并装推理服务 | `--setup-backend` | `-SetupBackend` | — | 顺便装 Python 推理服务（下载约 19 GB） |
 | 只装不启 | `--no-start` | `-NoStart` | — | 交给 systemd / 计划任务拉起 |
 
 ### 装完确认

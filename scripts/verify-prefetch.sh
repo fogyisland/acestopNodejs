@@ -2,16 +2,17 @@
 # 校验预下载的推理环境是否完整可用。
 #
 # 用法：
-#   ./scripts/verify-prefetch.sh                       # 检查结构、模型、离线依赖
+#   ./scripts/verify-prefetch.sh                       # 检查结构、Python、模型、离线依赖
 #   ./scripts/verify-prefetch.sh --dir D:/prefetch
 #   ./scripts/verify-prefetch.sh --start-service       # 额外真启动一次推理服务
 #
-# 检查四件事：
-#   1. 目录结构：依赖缓存与模型目录都在
-#   2. 模型完整性：每个模型有配置文件和权重文件，且体积合理
-#   3. 依赖可用性：用本地缓存做一次离线安装（uv sync --offline）
-#   4. 依赖真的能跑：虚拟环境里 import torch 并打印 CUDA 状态
-#   5. 可选（--start-service）：真启动一次推理服务并检查 /health
+# 检查六件事：
+#   1. 目录结构：portable Python、依赖缓存与模型目录都在
+#   2. portable Python：能执行、版本正确
+#   3. 模型完整性：每个模型有配置文件和权重文件，且体积合理
+#   4. 依赖可用性：用本地缓存 + 本地 portable Python 做一次离线安装（uv sync --offline）
+#   5. 依赖真的能跑：虚拟环境里 import torch 并打印 CUDA 状态
+#   6. 可选（--start-service）：真启动一次推理服务并检查 /health
 
 set -uo pipefail
 
@@ -34,6 +35,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 CACHE_DIR="${PREFETCH_DIR}/uv-cache"
+PYTHON_DIR="${PREFETCH_DIR}/python"
 MODELS_DIR="${PREFETCH_DIR}/models"
 FAILURES=()
 
@@ -49,6 +51,21 @@ step() {
   printf '\n'
 }
 
+# 在目录里找 portable Python 解释器（只认带补丁号的真实目录）
+find_portable_python() {
+  local dir="$1"
+  [[ -d "$dir" ]] || return 1
+  local candidate
+  for candidate in "$dir"/cpython-3.12.*/; do
+    [[ -d "$candidate" ]] || continue
+    if [[ -x "${candidate}bin/python3" ]]; then
+      echo "${candidate}bin/python3"
+      return 0
+    fi
+  done
+  return 1
+}
+
 echo ''
 echo '校验预下载的推理环境'
 echo "  预下载目录  $PREFETCH_DIR"
@@ -57,7 +74,21 @@ echo ''
 
 [[ -d "$PREFETCH_DIR" ]] && step '预下载目录存在' true "$PREFETCH_DIR" || step '预下载目录存在' false "$PREFETCH_DIR"
 [[ -d "$CACHE_DIR" ]] && step '依赖缓存目录存在' true "$CACHE_DIR" || step '依赖缓存目录存在' false "$CACHE_DIR"
+[[ -d "$PYTHON_DIR" ]] && step 'Python 目录存在' true "$PYTHON_DIR" || step 'Python 目录存在' false "$PYTHON_DIR"
 [[ -d "$MODELS_DIR" ]] && step '模型目录存在' true "$MODELS_DIR" || step '模型目录存在' false "$MODELS_DIR"
+
+# portable Python
+PORTABLE_PYTHON=""
+if PORTABLE_PYTHON="$(find_portable_python "$PYTHON_DIR")"; then
+  version="$("$PORTABLE_PYTHON" --version 2>&1 | tail -n 1)"
+  if [[ "$version" == *"3.12"* ]]; then
+    step 'portable Python 可执行且为 3.12' true "$version"
+  else
+    step 'portable Python 可执行且为 3.12' false "$version"
+  fi
+else
+  step 'portable Python 可执行且为 3.12' false '目录里找不到 cpython-3.12.x 解释器'
+fi
 
 if [[ -d "$MODELS_DIR" ]]; then
   for name in acestep-v15-turbo acestep-5Hz-lm-0.6B vae Qwen3-Embedding-0.6B; do
@@ -79,15 +110,31 @@ if [[ -d "$MODELS_DIR" ]]; then
   done
 fi
 
-if [[ ! -d "${REPO_DIR}/.git" ]]; then
+if [[ ! -d "$REPO_DIR/.git" ]]; then
   step '推理服务源码目录存在' false "$REPO_DIR"
 else
   export UV_CACHE_DIR="$CACHE_DIR"
-  cd "$REPO_DIR"
-  echo '     正在用本地缓存做离线安装（uv sync --offline）…'
-  if uv sync --offline --python 3.12 >/dev/null 2>&1; then
+  # 用临时目录做一次「从零离线安装」，既验证缓存齐全，又不会动到已经装好的 venv
+  temp_dir="${PREFETCH_DIR}/.verify-offline"
+  rm -rf "$temp_dir"
+  mkdir -p "$temp_dir"
+  # 复制源码（不含 .venv / checkpoints / .git）：上游有本地路径依赖
+  # （acestep/third_parts/nano-vllm），光复制 pyproject.toml 装不起来
+  (cd "$REPO_DIR" && tar -cf - --exclude=./.venv --exclude=./checkpoints --exclude=./.git .) \
+    | (cd "$temp_dir" && tar -xf -)
+  if [[ -f "$temp_dir/pyproject.toml" ]]; then
+    step '复制源码到临时目录' true "$temp_dir"
+  else
+    step '复制源码到临时目录' false "$REPO_DIR"
+  fi
+
+  # 用预下载的 portable Python 建虚拟环境：目标机器不需要预装 Python
+  sync_target="3.12"
+  [[ -n "$PORTABLE_PYTHON" ]] && sync_target="$PORTABLE_PYTHON"
+  echo '     正在用本地缓存做一次干净的离线安装（uv sync --offline）…'
+  if (cd "$temp_dir" && uv sync --offline --python "$sync_target" >/dev/null 2>&1); then
     step '离线依赖解析成功（uv sync --offline）' true "$CACHE_DIR"
-    probe=$(uv run python -c "import torch, transformers; print(torch.__version__, torch.cuda.is_available())" 2>&1 | tail -n 1)
+    probe=$(cd "$temp_dir" && uv run python -c "import torch, transformers; print(torch.__version__, torch.cuda.is_available())" 2>&1 | tail -n 1)
     if [[ $? -eq 0 ]]; then
       step '依赖可正常导入（torch / transformers）' true "$(echo "$probe" | tr -s ' ')"
     else
@@ -96,7 +143,7 @@ else
   else
     step '离线依赖解析成功（uv sync --offline）' false "$CACHE_DIR"
   fi
-  cd "$SCRIPT_DIR"
+  rm -rf "$temp_dir"
 fi
 
 if [[ "$START_SERVICE" == "true" ]]; then

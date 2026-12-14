@@ -4,11 +4,44 @@ Node.js 平台通过 HTTP 调用官方的 `acestep-api` 服务。本文说明如
 
 ## 1. 环境要求
 
-- Python 3.11–3.12
+- Python 3.11–3.12（**不需要预装**，脚本会用 uv 下一个 portable Python 装进项目目录）
 - 推荐使用 CUDA 显卡；也支持 Apple MPS、AMD ROCm、Intel XPU 和纯 CPU
 - 首次启动会自动下载模型，需要稳定的网络和足够的磁盘空间
 
-> 当前机器的 `python --version` 是 3.10.6，低于要求。使用下面的 uv 方式安装时，uv 会自带合适的 Python（`uv python install 3.12`），不需要改动系统 Python。
+> 当前机器的 `python --version` 是 3.10.6，低于要求。用下面的脚本安装时，uv 会下载一份
+> 独立的 CPython 3.12 发行版放进 `.acestep-py/python/`，**系统里不需要装 Python**。
+
+## 1.1 CUDA 需要单独装吗？
+
+**不需要。** 只要机器上有 NVIDIA 驱动就够了。
+
+| 要装吗 | 东西 | 说明 |
+|---|---|---|
+| ✅ 必须 | NVIDIA 驱动 | 唯一需要手动装的。CUDA 12.8 对应 Windows ≥ 570.65 / Linux ≥ 570.26 的驱动 |
+| ❌ 不用 | CUDA Toolkit | PyTorch 的官方 wheel **自带 CUDA 运行时**，pip 装 torch 时一起装好 |
+| ❌ 不用 | cuDNN | 同上，已经在 wheel 里 |
+| ⚠️ 只有这几种情况才要装 Toolkit | `flash-attn` / vLLM 后端 | 需要 nvcc 现场编译；本项目默认 `ACESTEP_LM_BACKEND=pt`，正好绕开 |
+
+具体是什么情况：
+
+- **Windows**：CUDA 运行库直接打包在 `torch/lib` 里（`cudart64_12.dll`、`cublasLt64_12.dll`、
+  `cudnn_engines_precompiled64_9.dll` 等，本机实测合计 4.6 GB）
+- **Linux / macOS**：拆成独立的 `nvidia-cuda-runtime-cu12`、`nvidia-cudnn-cu12` 等 pip 包，
+  `uv sync` 时自动装好
+
+所以整个流程是：**装驱动 → 装依赖 → 下模型 → 就能跑**，中间没有 CUDA Toolkit 这一步。
+
+自己确认一下：
+
+```bash
+nvidia-smi                                   # 看驱动版本与显存
+.venv/Scripts/python -c "import torch; print(torch.version.cuda, torch.cuda.is_available())"
+# Linux: .venv/bin/python -c "..."
+# 本机实测：12.8 True / NVIDIA GeForce RTX 4060 Laptop GPU
+```
+
+> 如果 `torch.cuda.is_available()` 是 `False`：先升级 NVIDIA 驱动（老驱动带不动 CUDA 12.x），
+> 再确认 `ACESTEP_DEVICE=auto` 没被改掉。
 
 ## 2. 选择安装方式
 
@@ -56,12 +89,13 @@ powershell -ExecutionPolicy ByPass -File scripts\setup-python-backend.ps1
 ./scripts/setup-python-backend.sh
 ```
 
-脚本做四件事：
+脚本做五件事：
 
 1. 克隆官方仓库到 `.acestep-py/ACE-Step-1.5`
-2. `uv sync --python 3.12` 装依赖（`.venv` 就在仓库目录里；Windows 上会把 uv 的解析环境锁到本机，避免为 3.11 分支去拉 Linux/macOS 的 flash-attn 预编译 wheel）
-3. `acestep-download` 下载 turbo 与 0.6B 语言模型到 `checkpoints/`
-4. 把 `config/acestep-api.env.example` 复制成 `.acestep-py/ACE-Step-1.5/.env`
+2. 装 **portable Python** 到 `.acestep-py/python`（uv 下载的独立 CPython 3.12 发行版，约 60 MB，机器上不需要预装 Python）
+3. `uv sync --python <portable python>` 装依赖（`.venv` 就在仓库目录里，它的 `base_prefix` 指向第 2 步那份 Python —— 整套 Python 栈都在项目目录内；Windows 上还会把 uv 的解析环境锁到本机，避免为 3.11 分支去拉 Linux/macOS 的 flash-attn 预编译 wheel）
+4. `acestep-download` 下载 turbo 与 0.6B 语言模型到 `checkpoints/`
+5. 把 `config/acestep-api.env.example` 复制成 `.acestep-py/ACE-Step-1.5/.env`
 
 装好后启动服务：
 
@@ -74,15 +108,31 @@ powershell -ExecutionPolicy ByPass -File scripts\start-python-backend.ps1
 `pt` 后端不需要 flash-attn，也就不需要那套只在 Linux/macOS 有预编译 wheel 的依赖。
 
 > 仓库里只放**配置模板与脚本**（`config/`、`scripts/`），不放大文件：
-> 虚拟环境约 6 GB、模型约 11 GB、uv 缓存约 8 GB，都由上面的脚本按需下载。
+> portable Python 约 60 MB、虚拟环境约 6 GB、模型约 11 GB、uv 缓存约 8 GB，都由上面的脚本按需下载。
+
+#### 目录长什么样
+
+```
+.acestep-py/
+├── python/                       portable Python（uv 装的独立 CPython 3.12）
+│   └── cpython-3.12.13-windows-x86_64-none/
+├── uv-cache/                     依赖的 wheel 缓存
+└── ACE-Step-1.5/
+    ├── .venv/                    虚拟环境，base_prefix 指向 ../python
+    ├── checkpoints/              模型（turbo / 0.6B LM / vae / embedding）
+    └── .env                      推理服务的配置
+```
+
+> 虚拟环境记录了 portable Python 的**绝对路径**，安装后不要再移动项目目录；
+> 要换位置就换个新目录重新跑一次 setup 脚本。
 
 ### 3.1.1 预下载与离线安装
 
-内网、或者想在多台机器上部署同一套环境时，可以先在有网机器上**预下载**依赖与模型，
+内网、或者想在多台机器上部署同一套环境时，可以先在有网机器上**预下载**依赖、Python 与模型，
 再拷到目标机器离线安装：
 
 ```powershell
-# 有网机器：依赖缓存 + 模型文件都备到 .acestep-py/prefetch
+# 有网机器：portable Python + 依赖缓存 + 模型文件都备到 .acestep-py/prefetch
 powershell -ExecutionPolicy ByPass -File scripts\prefetch-python-backend.ps1
 
 # 想打成一个包方便传输
@@ -93,8 +143,9 @@ powershell -ExecutionPolicy ByPass -File scripts\prefetch-python-backend.ps1 -Pa
 
 ```
 .acestep-py/prefetch/
-├── uv-cache/    所有 Python 依赖的 wheel 缓存（约 8 GB）
-└── models/      模型文件（约 11 GB）
+├── python/       portable Python 发行版（约 60 MB）
+├── uv-cache/     所有 Python 依赖的 wheel 缓存（约 8 GB）
+└── models/       模型文件（约 11 GB）
 ```
 
 拷到目标机器后离线安装：
@@ -103,10 +154,12 @@ powershell -ExecutionPolicy ByPass -File scripts\prefetch-python-backend.ps1 -Pa
 powershell -ExecutionPolicy ByPass -File scripts\setup-python-backend.ps1 `
   -Offline `
   -CacheDir D:\prefetch\uv-cache `
+  -PythonDir D:\prefetch\python `
   -ModelsDir D:\prefetch\models
 ```
 
-Linux / macOS 用同名脚本的 `.sh` 版本，参数一致（`--offline`、`--cache-dir`、`--models-dir`）。
+Linux / macOS 用同名脚本的 `.sh` 版本，参数一致
+（`--offline`、`--cache-dir`、`--python-dir`、`--models-dir`）。
 
 下载完可以校验一遍，确认东西真的齐、真的能用：
 
@@ -153,7 +206,7 @@ powershell -ExecutionPolicy ByPass -File scripts\verify-prefetch.ps1 -Dir D:\pre
 | `ACESTEP_CONFIG_PATH` | `acestep-v15-turbo` | 主 DiT 模型 |
 | `ACESTEP_CONFIG_PATH2` / `ACESTEP_CONFIG_PATH3` | 空 | 额外加载的 DiT 模型，之后可在平台里切换 |
 | `ACESTEP_LM_MODEL_PATH` | `acestep-5Hz-lm-0.6B` | 5Hz 语言模型 |
-| `ACESTEP_LM_BACKEND` | `vllm` | 语言模型后端：`vllm` 或 `pt` |
+| `ACESTEP_LM_BACKEND` | `vllm` | 语言模型后端：`vllm` 或 `pt`。**选 `pt`** —— 不需要 flash-attn，也就不需要 CUDA Toolkit（见 1.1） |
 | `ACESTEP_INIT_LLM` | 自动 | 是否在启动时加载语言模型 |
 | `ACESTEP_OFFLOAD_TO_CPU` | `false` | 空闲时把模型卸载到 CPU，降低显存占用 |
 | `ACESTEP_QUEUE_MAXSIZE` | `200` | 任务队列上限 |

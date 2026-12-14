@@ -193,8 +193,8 @@ Acestep15/
 ├── scripts/install.sh          Linux / macOS 一键安装 / 启动脚本
 ├── scripts/setup-python-backend.ps1  准备本地 Python 推理环境（Windows）
 ├── scripts/setup-python-backend.sh   准备本地 Python 推理环境（Linux / macOS）
-├── scripts/prefetch-python-backend.ps1  预下载依赖与模型（Windows）
-├── scripts/prefetch-python-backend.sh   预下载依赖与模型（Linux / macOS）
+├── scripts/prefetch-python-backend.ps1  预下载 portable Python、依赖与模型（Windows）
+├── scripts/prefetch-python-backend.sh   预下载 portable Python、依赖与模型（Linux / macOS）
 ├── scripts/verify-prefetch.ps1     校验预下载的环境是否完整可用
 ├── scripts/verify-prefetch.sh      同上（Linux / macOS）
 ├── scripts/start-python-backend.ps1  启动本地 Python 推理服务
@@ -217,6 +217,16 @@ Acestep15/
 - 推理后端二选一：
   - Python：按 [docs/DEPLOY_ACESTEP.md](docs/DEPLOY_ACESTEP.md) 部署 `acestep-api`
   - C++：按 [docs/DEPLOY_ACESTEP_CPP.md](docs/DEPLOY_ACESTEP_CPP.md) 准备 `ace-server` 和 GGUF 模型
+
+Python 后端的环境由脚本一次备齐（**机器上不需要预装 Python，也不需要装 CUDA Toolkit**）：
+
+```powershell
+# Windows：克隆官方仓库 + 装 portable Python + 装依赖 + 下模型 + 写配置
+powershell -ExecutionPolicy ByPass -File scripts\setup-python-backend.ps1
+```
+
+只需要 NVIDIA 驱动（CUDA 运行时由 PyTorch 的 wheel 自带），详见
+[docs/DEPLOY_ACESTEP.md 的「CUDA 需要单独装吗？」](docs/DEPLOY_ACESTEP.md#11-cuda-需要单独装吗)。
 
 **步骤**
 

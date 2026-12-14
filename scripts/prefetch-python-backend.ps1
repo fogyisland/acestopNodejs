@@ -1,14 +1,15 @@
 ﻿<#
 .SYNOPSIS
-  预下载 Python 推理服务需要的东西：依赖（uv 缓存）与模型文件。
+  预下载 Python 推理服务需要的东西：portable Python、依赖（uv 缓存）与模型文件。
 
 .DESCRIPTION
   产物：
-    <dir>\uv-cache\   所有 Python 依赖的 wheel 缓存（离线安装用）
+    <dir>\python\      portable Python 发行版（目标机器不需要预装 Python）
+    <dir>\uv-cache\    所有 Python 依赖的 wheel 缓存（离线安装用）
     <dir>\models\      模型文件（turbo / 0.6B 语言模型）
 
   目标机器上离线安装：
-    scripts\setup-python-backend.ps1 -Offline -CacheDir <dir>\uv-cache -ModelsDir <dir>\models
+    scripts\setup-python-backend.ps1 -Offline -CacheDir <dir>\uv-cache -PythonDir <dir>\python -ModelsDir <dir>\models
 
 .EXAMPLE
   powershell -ExecutionPolicy ByPass -File scripts\prefetch-python-backend.ps1
@@ -35,10 +36,11 @@ $pythonVersion = '3.12'
 
 if ([string]::IsNullOrWhiteSpace($Dir)) { $Dir = Join-Path $workDir 'prefetch' }
 $cacheDir = Join-Path $Dir 'uv-cache'
+$pythonDir = Join-Path $Dir 'python'
 $modelsDir = Join-Path $Dir 'models'
 
 Write-Host "==> 预下载目录：$Dir"
-New-Item -ItemType Directory -Force -Path $cacheDir, $modelsDir | Out-Null
+New-Item -ItemType Directory -Force -Path $cacheDir, $pythonDir, $modelsDir | Out-Null
 $env:UV_CACHE_DIR = $cacheDir
 
 Write-Host '==> 检查 uv'
@@ -52,6 +54,13 @@ if (-not $uvVersion) {
     exit 1
 }
 Write-Host "    $uvVersion"
+
+# portable Python：目标机器上不需要预装 Python，这里先把独立发行版备好
+Write-Host "==> 预下载 portable Python $pythonVersion"
+& uv python install --install-dir $pythonDir $pythonVersion
+if ($LASTEXITCODE -ne 0) { Write-Host 'portable Python 预下载失败' -ForegroundColor Red; exit 1 }
+$pythonSize = '{0:N0} MB' -f ((Get-ChildItem -Recurse -File $pythonDir | Measure-Object Length -Sum).Sum / 1MB)
+Write-Host "    Python 大小：$pythonSize"
 
 if (-not (Test-Path (Join-Path $repoDir '.git'))) {
     Write-Host '==> 克隆官方仓库'
@@ -100,7 +109,12 @@ Write-Host ''
 Write-Host '预下载完成。' -ForegroundColor Green
 Write-Host "  目录        $Dir"
 Write-Host "  依赖缓存    $cacheDir"
+Write-Host "  Python      $pythonDir"
 Write-Host "  模型        $modelsDir"
 Write-Host ''
 Write-Host '拷到目标机器后离线安装：'
-Write-Host "  powershell -ExecutionPolicy ByPass -File scripts\setup-python-backend.ps1 -Offline -CacheDir `"$cacheDir`" -ModelsDir `"$modelsDir`""
+Write-Host "  powershell -ExecutionPolicy ByPass -File scripts\setup-python-backend.ps1 -Offline -CacheDir `"$cacheDir`" -PythonDir `"$pythonDir`" -ModelsDir `"$modelsDir`""
+
+# 原生命令（uv 等）会把进度写到 stderr，PowerShell 5.1 会把它记成错误记录，
+# 导致脚本退出码变成 1 —— 这里显式返回 0。
+exit 0

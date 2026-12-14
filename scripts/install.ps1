@@ -5,11 +5,17 @@
 .DESCRIPTION
   检查 Node → 安装依赖 → 生成 .env（端口可配）→ 构建 → 启动平台。
 
+  加 -SetupBackend 时，会顺便调 scripts\setup-python-backend.ps1 把 Python 推理服务
+  也装好（portable Python + 依赖 + 模型），机器上不需要预装 Python，也不需要 CUDA Toolkit。
+
 .EXAMPLE
   powershell -ExecutionPolicy ByPass -File scripts\install.ps1 -Port 3001 -Backend cpp -CppPort 18080
 
 .EXAMPLE
   powershell -ExecutionPolicy ByPass -File scripts\install.ps1 -Port 8080 -Backend python -PythonPort 9001 -NoStart
+
+.EXAMPLE
+  powershell -ExecutionPolicy ByPass -File scripts\install.ps1 -Backend python -SetupBackend
 #>
 [CmdletBinding()]
 param(
@@ -24,6 +30,7 @@ param(
     [switch] $SkipInstall,
     [switch] $SkipBuild,
     [switch] $WithVerify,
+    [switch] $SetupBackend,
     [switch] $NoStart
 )
 
@@ -84,6 +91,22 @@ if ($SkipBuild) {
 }
 
 New-Item -ItemType Directory -Force -Path $DataDir | Out-Null
+
+if ($SetupBackend) {
+    if ($Backend -ne 'python') {
+        Write-Host ''
+        Write-Host '注意：-SetupBackend 只对 Python 后端有效，当前选的是 cpp，已跳过。' -ForegroundColor Yellow
+    } else {
+        Write-Host ''
+        Write-Host '==> 准备 Python 推理服务（portable Python + 依赖 + 模型）'
+        Write-Host '    这一步会下载约 19 GB（依赖 8 GB + 模型 11 GB），请确保磁盘够用。' -ForegroundColor DarkGray
+        $setupScript = Join-Path $scriptDir 'setup-python-backend.ps1'
+        & powershell -ExecutionPolicy ByPass -File $setupScript
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host 'Python 推理服务准备失败，平台仍可安装，但推理后端需要手动处理。' -ForegroundColor Yellow
+        }
+    }
+}
 
 if ($Backend -eq 'cpp') {
     $cppBin = (Select-String -Path '.env' -Pattern '^CPP_SERVER_BIN=(.+)$' | Select-Object -First 1).Matches.Groups[1].Value
