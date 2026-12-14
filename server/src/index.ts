@@ -62,8 +62,15 @@ async function main(): Promise<void> {
     );
   });
 
-  server.on('error', (error) => {
-    logger.fatal({ err: error }, 'HTTP 服务启动失败');
+  server.on('error', (error: NodeJS.ErrnoException) => {
+    if (error.code === 'EADDRINUSE') {
+      logger.fatal(
+        { port: config.port, host: config.host },
+        `端口 ${config.port} 已被占用，平台无法启动。请修改 .env 里的 PORT，或用安装脚本的 --port 指定其他端口`,
+      );
+    } else {
+      logger.fatal({ err: error }, 'HTTP 服务启动失败');
+    }
     process.exit(1);
   });
 

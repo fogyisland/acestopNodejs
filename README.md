@@ -364,7 +364,8 @@ curl -X POST http://127.0.0.1:3001/api/lyrics \
 
 | 变量 | 默认值 | 说明 |
 |---|---|---|
-| `HOST` / `PORT` | `127.0.0.1` / `3001` | 平台监听地址与端口 |
+| `HOST` / `PORT` | `127.0.0.1` / `3001` | 平台监听地址与端口（界面与 API 共用这个端口） |
+| `WEB_DEV_PORT` | `5173` | 开发模式（`npm run dev`）下前端 Vite 服务器的端口；被占用时自动往后找一个 |
 | `INFERENCE_BACKEND` | `python` | 推理后端：`python` 或 `cpp` |
 | `ACESTEP_BASE_URL` | `http://127.0.0.1:8001` | Python 后端的推理服务地址 |
 | `ACESTEP_API_KEY` | 空 | Python 推理服务启用鉴权时填写相同密钥 |
