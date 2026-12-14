@@ -52,6 +52,19 @@
 - 推理服务状态、响应耗时、当前 DiT 模型、语言模型、**云端模型是否已配置**
 - 队列统计（排队 / 生成中 / 成功 / 失败 / 平均耗时）
 - 模型清单与在线切换（Python 后端支持）、随机示例
+- **LoRA 运行时适配器**：加载 / 卸载 / 启用停用 / 强度调整 / 状态查看
+
+### 扩展能力（需要 Python 后端）
+
+这四项能力在官方 `acestep-api` 里都有对应接口，网关负责代理与归一化；
+C++ 后端（ace-server）没有这些接口，界面会明确提示并禁用入口，不会静默失败。
+
+| 能力 | 界面入口 | 说明 |
+|---|---|---|
+| **音频分析** | 音频编辑模式 → 源音频下方「分析音频」 | LM Codes（音频语义编码）与音乐理解（BPM / 调性 / 拍号 / 时长 / 风格 / 歌词） |
+| **LoRA 训练** | 顶栏「训练」 | 数据集扫描 → 预处理 → 训练（rank / alpha / 轮数 / 学习率）→ 停止 → 导出适配器 |
+| **LoRA 运行时** | 服务面板 → LoRA 适配器 | 加载适配器目录或 safetensors、启用停用、强度滑杆 |
+| **质量评分 / LRC** | 每条结果下方的「评分」「LRC」按钮 | 评分与 LRC 需要给 acestep-api 打补丁，见 [docs/DEPLOY_ACESTEP_SCORING.md](docs/DEPLOY_ACESTEP_SCORING.md) |
 
 ### C++ 后端的进程管理
 
@@ -89,6 +102,10 @@ Node.js 网关（Express 5 + TypeScript）   任务历史：data/tasks.json
 | 进程由谁管理 | 自己启动 | **Node 自动拉起与守护** |
 | 任务排队 | 上游排队 | 网关本地排队 |
 | 歌词扩展 / 润色 | 语言模型 | 语言模型或云端模型（无模型时规则整理） |
+| LoRA 运行时适配器 | 支持 | 不支持（返回 501） |
+| 音频分析（LM Codes / 音乐理解） | 支持 | 不支持（返回 501） |
+| LoRA 训练与数据集 | 支持 | 不支持（返回 501） |
+| 质量评分 / LRC | 支持（需给 acestep-api 打补丁） | 不支持（返回 501） |
 
 ## 目录结构
 
@@ -100,7 +117,7 @@ Acestep15/
 │   │   │   └── cpp/            ace-server 客户端、进程管理、本地任务队列
 │   │   ├── clients/            acestep-api 的 HTTP 客户端
 │   │   ├── llm/                云端大模型客户端（OpenAI 兼容）
-│   │   ├── routes/             任务、音频代理、系统接口
+│   │   ├── routes/             任务、音频代理、系统接口、扩展能力（LoRA / 分析 / 训练 / 评分）
 │   │   ├── schemas/            请求校验与上游响应结构
 │   │   ├── services/           任务状态归一化、歌词规则引擎、云端写词
 │   │   ├── store/              任务历史存储
@@ -115,6 +132,8 @@ Acestep15/
 ├── scripts/check-upstream.mjs  推理服务连通性检查
 ├── docs/DEPLOY_ACESTEP.md      Python 推理服务部署指南
 ├── docs/DEPLOY_ACESTEP_CPP.md  C++ 推理后端部署指南
+├── docs/DEPLOY_ACESTEP_SCORING.md  质量评分与 LRC 的上游补丁说明
+├── patches/                    给 acestep-api 的可选补丁
 └── .env.example                平台配置模板
 ```
 
@@ -179,6 +198,23 @@ CLOUD_LLM_MODEL=deepseek-chat
 | POST | `/api/format` | 润色描述与歌词（优先云端模型，其次本地语言模型，最后规则整理） |
 | POST | `/api/lyrics` | 歌词扩展 / 优化 |
 | POST | `/api/samples/random` | 随机示例 |
+| GET | `/api/lora/status` | LoRA 适配器状态 |
+| POST | `/api/lora/load` | 加载适配器（`lora_path`、`adapter_name?`） |
+| POST | `/api/lora/unload` | 卸载适配器 |
+| POST | `/api/lora/toggle` | 启用 / 停用适配器（`use_lora`） |
+| POST | `/api/lora/scale` | 调整强度（`scale` 0–1、`adapter_name?`） |
+| POST | `/api/analysis` | 音频分析：LM Codes 与音乐理解（`mode`: `codes`/`full`） |
+| GET | `/api/training/status` | LoRA 训练状态（步数、轮数、loss、日志） |
+| POST | `/api/training/start` | 启动 LoRA 训练 |
+| POST | `/api/training/stop` | 停止训练 |
+| POST | `/api/training/export` | 导出训练好的适配器 |
+| POST | `/api/training/tensor-info` | 读取预处理张量目录信息 |
+| POST | `/api/dataset/scan` | 扫描音频目录建立数据集 |
+| POST | `/api/dataset/load` | 加载已有数据集 JSON |
+| POST | `/api/dataset/preprocess` | 启动数据集预处理 |
+| GET | `/api/dataset/preprocess/status` | 预处理进度 |
+| POST | `/api/score` | 质量评分（`task_id`、`take_index?`） |
+| POST | `/api/lrc` | 生成 LRC 歌词时间戳（`task_id`、`take_index?`） |
 
 创建任务的参数沿用推理服务的 snake_case 命名（如 `prompt`、`lyrics`、`audio_duration`、`task_type`），完整列表见 `server/src/schemas/taskSchemas.ts`。
 
@@ -273,7 +309,7 @@ C++ 后端其余参数（码率、VAE 分块、附加启动参数等）见 `.env
 | `npm run verify` | **= lint + typecheck + test，发布前必须全绿** |
 | `npm run check:upstream` | 打印推理服务与模型的加载状态 |
 
-打包或部署前必须在本地跑完 `npm run verify`，任一步失败都不允许发布。当前测试规模：网关 113 项、前端 23 项。
+打包或部署前必须在本地跑完 `npm run verify`，任一步失败都不允许发布。当前测试规模：网关 123 项、前端 23 项。
 
 ## 本机实测结论
 
@@ -286,11 +322,13 @@ C++ 后端其余参数（码率、VAE 分块、附加启动参数等）见 `.env
 
 ## 与官方 Gradio 界面的差异
 
-本平台覆盖了 Gradio 界面的全部生成模式与核心参数，以下功能暂未包含，仍需使用官方 Gradio 界面或直接调用推理服务：
+本平台覆盖了 Gradio 界面的全部生成模式与核心参数，并额外接入了 Gradio 里没有 HTTP 接口的能力：
 
-- LoRA 训练（数据集构建、训练、导出）与运行时 LoRA 适配器选择
-- 质量评分、LRC 歌词时间戳、LM Codes 提示
-- 音频理解（从音频提取 BPM、调性、拍号）
+- **已接入**（需要给 acestep-api 打补丁）：质量评分、LRC 歌词时间戳 —— 见 [docs/DEPLOY_ACESTEP_SCORING.md](docs/DEPLOY_ACESTEP_SCORING.md)
+- **已接入**（官方已有接口）：LoRA 运行时适配器、LoRA 训练与数据集、LM Codes、音频理解
+- **未包含**，仍需使用官方 Gradio 界面或直接调用推理服务：
+  - LM Codes 的手工编辑界面（平台只做展示与回填）
+  - 数据集样本的逐条手工打标（平台只做扫描、预处理与训练）
 
 ## 常见问题
 
@@ -300,6 +338,8 @@ C++ 后端其余参数（码率、VAE 分块、附加启动参数等）见 `.env
 | 启动报「监听地址已被其他程序占用」 | 换 `CPP_SERVER_PORT`（例如 18080） |
 | 生成很慢，尤其是最后的解码阶段 | 显存不足导致显卡借用系统内存：去掉语言模型、DiT 换更低量化、`CPP_MAX_BATCH=1`、缩短时长 |
 | 「扩展歌词」只整理了段落，没有新词 | 说明本地没有语言模型：配置 `CLOUD_LLM_API_KEY` 接云端模型，或换更大显存的机器 |
+| LoRA / 训练 / 分析按钮点了没反应 | 当前是 C++ 后端，这些能力只在 Python 后端（acestep-api）上有；C++ 会直接返回 501 |
+| 评分或 LRC 报 400 | 上游没有对应的补丁接口，或语言模型未加载、该音频没有生成时保存的对齐工件，见 [docs/DEPLOY_ACESTEP_SCORING.md](docs/DEPLOY_ACESTEP_SCORING.md) |
 | 任务失败提示「未加载所需管线」 | 合成需要三个模型同时配置（embedding / dit / vae）；润色和自动写词需要语言模型 |
 
 ## 安全说明

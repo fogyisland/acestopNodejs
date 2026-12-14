@@ -5,6 +5,7 @@ import { AppError } from '../errors.js';
 import type { LyricsService } from '../services/lyricsService.js';
 import type { TaskStore } from '../store/taskStore.js';
 import { createAudioRouter } from './audio.js';
+import { createExtendedRouter } from './extended.js';
 import { createSystemRouter, type CloudLlmStatus } from './system.js';
 import { createTasksRouter } from './tasks.js';
 
@@ -25,6 +26,13 @@ export function createApiRouter(dependencies: ApiRouterDependencies): Router {
       backend: dependencies.backend,
       lyricsService: dependencies.lyricsService,
       cloudLlm: dependencies.cloudLlm,
+    }),
+  );
+  router.use(
+    createExtendedRouter({
+      backend: dependencies.backend,
+      store: dependencies.store,
+      maxUploadBytes: dependencies.maxUploadBytes,
     }),
   );
   router.use(

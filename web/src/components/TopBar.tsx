@@ -8,6 +8,7 @@ interface TopBarProps {
   activeCount: number;
   isServiceOpen: boolean;
   onToggleService: () => void;
+  onToggleTraining: () => void;
 }
 
 function resolveServiceState(health: PlatformHealth | null): { tone: StatusTone; label: string; detail: string; backend: string } {
@@ -23,7 +24,7 @@ function resolveServiceState(health: PlatformHealth | null): { tone: StatusTone;
 }
 
 /** 顶栏：品牌、推理服务状态、队列读数与服务面板入口 */
-export function TopBar({ health, stats, activeCount, isServiceOpen, onToggleService }: TopBarProps) {
+export function TopBar({ health, stats, activeCount, isServiceOpen, onToggleService, onToggleTraining }: TopBarProps) {
   const service = resolveServiceState(health);
 
   return (
@@ -58,6 +59,9 @@ export function TopBar({ health, stats, activeCount, isServiceOpen, onToggleServ
             </span>
           )}
 
+          <Button variant="secondary" onClick={onToggleTraining} className="px-3 py-1.5 text-xs">
+            训练
+          </Button>
           <Button variant="secondary" onClick={onToggleService} aria-expanded={isServiceOpen} className="px-3 py-1.5 text-xs">
             服务
           </Button>

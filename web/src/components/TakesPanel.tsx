@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { TaskView } from '../api/types';
+import type { InferenceBackendKind, TaskView } from '../api/types';
 import { TaskCard } from './TaskCard';
 import { Button } from './ui/controls';
 
@@ -13,10 +13,11 @@ interface TakesPanelProps {
   onClear: () => Promise<void>;
   onReuse: (task: TaskView) => void;
   onRetry: () => void;
+  backendKind: InferenceBackendKind;
 }
 
 /** 走带列表：按创建时间倒序展示所有任务 */
-export function TakesPanel({ tasks, isLoading, error, onRemove, onClear, onReuse, onRetry }: TakesPanelProps) {
+export function TakesPanel({ tasks, isLoading, error, onRemove, onClear, onReuse, onRetry, backendKind }: TakesPanelProps) {
   const [isConfirmingClear, setIsConfirmingClear] = useState(false);
 
   useEffect(() => {
@@ -74,6 +75,7 @@ export function TakesPanel({ tasks, isLoading, error, onRemove, onClear, onReuse
               task={task}
               onRemove={() => void onRemove(task.taskId)}
               onReuse={() => onReuse(task)}
+              backendKind={backendKind}
             />
           ))}
         </div>

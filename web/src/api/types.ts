@@ -193,3 +193,79 @@ export interface ApiErrorBody {
     details: unknown;
   };
 }
+
+/* ---------- 扩展能力：LoRA / 分析 / 训练 / 评分 ---------- */
+
+export interface LoraStatus {
+  loaded: boolean;
+  active: boolean;
+  scale: number;
+  adapterType: string | null;
+  activeAdapter: string | null;
+  adapters: string[];
+  scales: Record<string, number>;
+}
+
+export interface AudioAnalysisResponse {
+  mode: 'codes' | 'full';
+  audioCodes: string | null;
+  bpm: number | null;
+  keyScale: string;
+  timeSignature: string;
+  duration: number | null;
+  genre: string;
+  caption: string;
+  lyrics: string;
+  language: string;
+  message: string;
+}
+
+export interface TrainingStatus {
+  isTraining: boolean;
+  shouldStop: boolean;
+  status: string;
+  currentStep: number;
+  currentEpoch: number;
+  currentLoss: number | null;
+  tensorDir: string;
+  stepsPerSecond: number;
+  estimatedTimeRemaining: number;
+  error: string | null;
+  trainingLog: string;
+}
+
+export interface DatasetScanResponse {
+  message: string;
+  datasetName: string;
+  numSamples: number;
+  labeledCount: number;
+  customTag: string;
+}
+
+export interface PreprocessStatus {
+  status: string;
+  current: number;
+  total: number;
+  progress: string;
+  error: string | null;
+  tensorDir: string;
+}
+
+export interface TensorInfoResponse {
+  datasetName: string;
+  numSamples: number;
+  customTag: string;
+  tensorDir: string;
+  message: string;
+}
+
+export interface ScoreResponse {
+  score: number | null;
+  details: Record<string, unknown>;
+  message: string;
+}
+
+export interface LrcResponse {
+  lrc: string;
+  message: string;
+}

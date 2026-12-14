@@ -13,6 +13,7 @@ import { expandLyricsWithRules } from '../../services/lyrics.js';
 import { createStoredTask } from '../../services/taskService.js';
 import type { TaskStore } from '../../store/taskStore.js';
 import type { GenerationOutput, StoredTask } from '../../types/task.js';
+import type { AnalysisCapability, LoraCapability, ScoringCapability, TrainingCapability } from '../extendedTypes.js';
 import type {
   BackendFormatResult,
   BackendHealthResult,
@@ -31,6 +32,12 @@ import { assertCppTaskSupported, buildAceRequestPlan, buildFormatAceRequest, typ
 import type { AceRequest, AceServerProps } from './aceServerSchemas.js';
 import type { CppServerClient } from './cppServerClient.js';
 import type { CppServerManager } from './cppServerManager.js';
+import {
+  createUnsupportedAnalysisCapability,
+  createUnsupportedLoraCapability,
+  createUnsupportedScoringCapability,
+  createUnsupportedTrainingCapability,
+} from './cppExtended.js';
 import { getBuiltinRandomSample } from './samples.js';
 
 export interface CppBackendOptions {
@@ -112,6 +119,12 @@ function supportedTaskTypesFor(ditModelName: string): string[] {
 export class CppBackend implements InferenceBackend {
   readonly kind = 'cpp' as const;
 
+  /** ace-server 没有这些能力，实现里会抛出 501 并说明原因 */
+  readonly lora: LoraCapability;
+  readonly analysis: AnalysisCapability;
+  readonly training: TrainingCapability;
+  readonly scoring: ScoringCapability;
+
   private readonly client: CppServerClient;
   private readonly manager: CppServerManager | null;
   private readonly store: TaskStore;
@@ -137,6 +150,11 @@ export class CppBackend implements InferenceBackend {
     this.maxQueueSize = options.maxQueueSize;
     this.busyRetryCount = options.busyRetryCount ?? DEFAULT_BUSY_RETRY_COUNT;
     this.busyRetryDelayMs = options.busyRetryDelayMs ?? DEFAULT_BUSY_RETRY_DELAY_MS;
+
+    this.lora = createUnsupportedLoraCapability();
+    this.analysis = createUnsupportedAnalysisCapability();
+    this.training = createUnsupportedTrainingCapability();
+    this.scoring = createUnsupportedScoringCapability();
   }
 
   async start(): Promise<void> {

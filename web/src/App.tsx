@@ -5,6 +5,7 @@ import { CreatePanel } from './components/CreatePanel';
 import { ServicePanel } from './components/ServicePanel';
 import { TakesPanel } from './components/TakesPanel';
 import { TopBar } from './components/TopBar';
+import { TrainingPanel } from './components/TrainingPanel';
 import { StatusDot } from './components/ui/controls';
 import { usePlatform } from './hooks/usePlatform';
 import { isActiveTask, useTasks } from './hooks/useTasks';
@@ -13,6 +14,7 @@ import { applyTaskRequest, DEFAULT_TASK_FORM, type TaskFormState } from './lib/t
 export function App() {
   const [form, setForm] = useState<TaskFormState>(DEFAULT_TASK_FORM);
   const [isServiceOpen, setIsServiceOpen] = useState(false);
+  const [isTrainingOpen, setIsTrainingOpen] = useState(false);
 
   const platform = usePlatform();
   const { tasks, isLoading, error, notice, showNotice, dismissNotice, submit, remove, clear, refresh } = useTasks();
@@ -55,6 +57,7 @@ export function App() {
         activeCount={activeCount}
         isServiceOpen={isServiceOpen}
         onToggleService={() => setIsServiceOpen((previous) => !previous)}
+        onToggleTraining={() => setIsTrainingOpen((previous) => !previous)}
       />
 
       <main className="mx-auto grid max-w-[1440px] items-start gap-6 px-4 py-6 lg:grid-cols-[minmax(0,30rem)_minmax(0,1fr)] lg:px-8">
@@ -83,6 +86,7 @@ export function App() {
             onClear={clear}
             onReuse={handleReuse}
             onRetry={() => void refresh()}
+            backendKind={platform.health?.upstream.backend ?? 'python'}
           />
         </section>
       </main>
@@ -97,6 +101,12 @@ export function App() {
         isLoading={platform.isLoading}
         onRefresh={platform.refresh}
         onSwitchModel={platform.switchModel}
+      />
+
+      <TrainingPanel
+        isOpen={isTrainingOpen}
+        onClose={() => setIsTrainingOpen(false)}
+        backendKind={platform.health?.upstream.backend ?? 'python'}
       />
 
       {notice !== null && (

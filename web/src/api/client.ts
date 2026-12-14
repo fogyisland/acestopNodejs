@@ -1,16 +1,24 @@
 import type {
   ApiErrorBody,
+  AudioAnalysisResponse,
+  DatasetScanResponse,
   FormatResponse,
   InitModelResponse,
+  LoraStatus,
+  LrcResponse,
   LyricsExpansionResponse,
   LyricsRequestInput,
   ModelsResponse,
   PlatformHealth,
+  PreprocessStatus,
   QueryTasksResponse,
   RandomSampleResponse,
+  ScoreResponse,
   StatsResponse,
   TaskListResponse,
   TaskView,
+  TensorInfoResponse,
+  TrainingStatus,
 } from './types';
 
 export class ApiError extends Error {
@@ -161,6 +169,96 @@ export const api = {
 
   expandLyrics(input: LyricsRequestInput): Promise<LyricsExpansionResponse> {
     return postJson<LyricsExpansionResponse>('/api/lyrics', input);
+  },
+
+  /* ---------- 扩展能力 ---------- */
+
+  loraStatus(): Promise<LoraStatus> {
+    return requestJson<LoraStatus>('/api/lora/status');
+  },
+
+  loadLora(loraPath: string, adapterName?: string): Promise<LoraStatus> {
+    return postJson<LoraStatus>('/api/lora/load', {
+      lora_path: loraPath,
+      ...(adapterName === undefined ? {} : { adapter_name: adapterName }),
+    });
+  },
+
+  unloadLora(): Promise<LoraStatus> {
+    return postJson<LoraStatus>('/api/lora/unload', {});
+  },
+
+  toggleLora(useLora: boolean): Promise<LoraStatus> {
+    return postJson<LoraStatus>('/api/lora/toggle', { use_lora: useLora });
+  },
+
+  setLoraScale(scale: number, adapterName?: string): Promise<LoraStatus> {
+    return postJson<LoraStatus>('/api/lora/scale', {
+      scale,
+      ...(adapterName === undefined ? {} : { adapter_name: adapterName }),
+    });
+  },
+
+  analyzeAudio(options: { mode: 'codes' | 'full'; vocalLanguage?: string; audio: File | null; srcAudioPath?: string }): Promise<AudioAnalysisResponse> {
+    const form = new FormData();
+    form.append('mode', options.mode);
+    if (options.vocalLanguage !== undefined && options.vocalLanguage.length > 0) {
+      form.append('vocal_language', options.vocalLanguage);
+    }
+    if (options.audio !== null) {
+      form.append('audio', options.audio);
+    }
+    if (options.srcAudioPath !== undefined && options.srcAudioPath.length > 0) {
+      form.append('src_audio_path', options.srcAudioPath);
+    }
+    return requestJson<AudioAnalysisResponse>('/api/analysis', { method: 'POST', body: form });
+  },
+
+  trainingStatus(): Promise<TrainingStatus> {
+    return requestJson<TrainingStatus>('/api/training/status');
+  },
+
+  startTraining(body: Record<string, unknown>): Promise<TrainingStatus> {
+    return postJson<TrainingStatus>('/api/training/start', body);
+  },
+
+  stopTraining(): Promise<TrainingStatus> {
+    return postJson<TrainingStatus>('/api/training/stop', {});
+  },
+
+  exportTraining(exportPath: string, loraOutputDir: string): Promise<{ message: string; exportPath: string }> {
+    return postJson<{ message: string; exportPath: string }>('/api/training/export', {
+      export_path: exportPath,
+      lora_output_dir: loraOutputDir,
+    });
+  },
+
+  tensorInfo(tensorDir: string): Promise<TensorInfoResponse> {
+    return postJson<TensorInfoResponse>('/api/training/tensor-info', { tensor_dir: tensorDir });
+  },
+
+  scanDataset(body: Record<string, unknown>): Promise<DatasetScanResponse> {
+    return postJson<DatasetScanResponse>('/api/dataset/scan', body);
+  },
+
+  loadDataset(datasetPath: string): Promise<DatasetScanResponse> {
+    return postJson<DatasetScanResponse>('/api/dataset/load', { dataset_path: datasetPath });
+  },
+
+  preprocessDataset(outputDir: string): Promise<PreprocessStatus> {
+    return postJson<PreprocessStatus>('/api/dataset/preprocess', { output_dir: outputDir });
+  },
+
+  preprocessStatus(): Promise<PreprocessStatus> {
+    return requestJson<PreprocessStatus>('/api/dataset/preprocess/status');
+  },
+
+  score(taskId: string, takeIndex = 0): Promise<ScoreResponse> {
+    return postJson<ScoreResponse>('/api/score', { task_id: taskId, take_index: takeIndex });
+  },
+
+  lrc(taskId: string, takeIndex = 0): Promise<LrcResponse> {
+    return postJson<LrcResponse>('/api/lrc', { task_id: taskId, take_index: takeIndex });
   },
 };
 

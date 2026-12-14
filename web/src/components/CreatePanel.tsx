@@ -351,7 +351,14 @@ export function CreatePanel({
         )}
 
         {form.mode === 'edit' && (
-          <EditFields form={form} setField={setField} files={files} onFilesChange={setFiles} models={models} />
+          <EditFields
+            form={form}
+            setField={setField}
+            files={files}
+            onFilesChange={setFiles}
+            models={models}
+            backendKind={backendKind}
+          />
         )}
 
         <div className="grid gap-3 border-t border-line pt-4">

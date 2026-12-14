@@ -91,6 +91,89 @@ export const formatInputDataSchema = z.looseObject({
 
 export const randomSampleDataSchema = z.record(z.string(), z.unknown());
 
+/* ---------- 扩展能力：LoRA / 训练 / 评分 ---------- */
+
+export const loraStatusDataSchema = z.looseObject({
+  lora_loaded: z.boolean().optional(),
+  use_lora: z.boolean().optional(),
+  lora_scale: z.number().optional(),
+  adapter_type: z.string().nullish(),
+  scales: z.record(z.string(), z.number()).optional(),
+  active_adapter: z.string().nullish(),
+  adapters: z.array(z.unknown()).optional(),
+  synthetic_default_mode: z.boolean().optional(),
+});
+
+export const loraMessageDataSchema = z.looseObject({
+  message: z.string().optional(),
+  use_lora: z.boolean().optional(),
+  scale: z.number().optional(),
+  adapter_name: z.string().nullish(),
+});
+
+export const trainingStatusDataSchema = z.looseObject({
+  is_training: z.boolean().optional(),
+  should_stop: z.boolean().optional(),
+  current_step: z.number().optional(),
+  current_epoch: z.number().optional(),
+  current_loss: z.number().nullish(),
+  status: z.string().optional(),
+  config: z.record(z.string(), z.unknown()).optional(),
+  tensor_dir: z.string().optional(),
+  training_log: z.string().optional(),
+  start_time: z.number().nullish(),
+  steps_per_second: z.number().optional(),
+  estimated_time_remaining: z.number().optional(),
+  error: z.string().nullish(),
+});
+
+export const trainingMessageDataSchema = z.looseObject({
+  message: z.string().optional(),
+  export_path: z.string().optional(),
+  task_id: z.string().optional(),
+  status: z.string().optional(),
+});
+
+export const datasetScanDataSchema = z.looseObject({
+  message: z.string().optional(),
+  dataset_name: z.string().optional(),
+  num_samples: z.number().optional(),
+  labeled_count: z.number().optional(),
+  custom_tag: z.string().optional(),
+  samples: z.array(z.unknown()).optional(),
+  task_id: z.string().optional(),
+  status: z.string().optional(),
+});
+
+export const tensorInfoDataSchema = z.looseObject({
+  dataset_name: z.string().optional(),
+  num_samples: z.number().optional(),
+  custom_tag: z.string().optional(),
+  tensor_dir: z.string().optional(),
+  message: z.string().optional(),
+});
+
+export const preprocessStatusDataSchema = z.looseObject({
+  task_id: z.string().optional(),
+  status: z.string().optional(),
+  progress: z.string().optional(),
+  current: z.number().optional(),
+  total: z.number().optional(),
+  error: z.string().nullish(),
+  tensor_dir: z.string().optional(),
+});
+
+export const scoreDataSchema = z.looseObject({
+  score: z.number().nullish(),
+  lyrics_score: z.number().nullish(),
+  dit_score: z.number().nullish(),
+  /** 分项评分：caption / lyrics / metadata */
+  scores: z.record(z.string(), z.number()).optional(),
+  report: z.string().optional(),
+  lrc_text: z.string().optional(),
+  message: z.string().optional(),
+});
+
 export type UpstreamHealth = z.infer<typeof healthDataSchema>;
 export type UpstreamModel = z.infer<typeof modelSchema>;
 export type UpstreamLmModel = z.infer<typeof lmModelSchema>;
@@ -101,6 +184,12 @@ export type UpstreamReleaseTask = z.infer<typeof releaseTaskDataSchema>;
 export type UpstreamQueryItem = z.infer<typeof queryResultItemSchema>;
 export type UpstreamFormatResult = z.infer<typeof formatInputDataSchema>;
 export type UpstreamRandomSample = z.infer<typeof randomSampleDataSchema>;
+export type UpstreamLoraStatus = z.infer<typeof loraStatusDataSchema>;
+export type UpstreamTrainingStatus = z.infer<typeof trainingStatusDataSchema>;
+export type UpstreamDatasetScan = z.infer<typeof datasetScanDataSchema>;
+export type UpstreamTensorInfo = z.infer<typeof tensorInfoDataSchema>;
+export type UpstreamPreprocessStatus = z.infer<typeof preprocessStatusDataSchema>;
+export type UpstreamScore = z.infer<typeof scoreDataSchema>;
 
 /**
  * `/query_result` 的 `result` 字段是 JSON 字符串，解析后的单条记录。

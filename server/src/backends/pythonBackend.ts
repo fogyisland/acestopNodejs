@@ -15,6 +15,13 @@ import { normalizeRandomSample, toModelView, toNumberOrNull } from '../services/
 import type { TaskStore } from '../store/taskStore.js';
 import type { StoredTask } from '../types/task.js';
 import type {
+  AnalysisCapability,
+  LoraCapability,
+  ScoringCapability,
+  TrainingCapability,
+} from './extendedTypes.js';
+import { createPythonExtendedCapabilities } from './pythonExtended.js';
+import type {
   BackendFormatResult,
   BackendHealthResult,
   BackendInitModel,
@@ -38,6 +45,11 @@ export interface PythonBackendOptions {
 export class PythonBackend implements InferenceBackend {
   readonly kind = 'python' as const;
 
+  readonly lora: LoraCapability;
+  readonly analysis: AnalysisCapability;
+  readonly training: TrainingCapability;
+  readonly scoring: ScoringCapability;
+
   private readonly client: AceStepClient;
   private readonly store: TaskStore;
   private readonly logger: Logger;
@@ -46,6 +58,12 @@ export class PythonBackend implements InferenceBackend {
     this.client = options.client;
     this.store = options.store;
     this.logger = options.logger;
+
+    const extended = createPythonExtendedCapabilities({ client: this.client, logger: this.logger });
+    this.lora = extended.lora;
+    this.analysis = extended.analysis;
+    this.training = extended.training;
+    this.scoring = extended.scoring;
   }
 
   async start(): Promise<void> {

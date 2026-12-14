@@ -5,23 +5,37 @@ import { AppError } from '../errors.js';
 import { toFile } from '../utils/files.js';
 import { createTimeoutSignal } from '../utils/http.js';
 import {
+  datasetScanDataSchema,
   envelopeSchema,
   formatInputDataSchema,
   healthDataSchema,
   initModelDataSchema,
+  loraMessageDataSchema,
+  loraStatusDataSchema,
   modelInventorySchema,
+  preprocessStatusDataSchema,
   queryResultDataSchema,
   randomSampleDataSchema,
   releaseTaskDataSchema,
+  scoreDataSchema,
   statsDataSchema,
+  tensorInfoDataSchema,
+  trainingMessageDataSchema,
+  trainingStatusDataSchema,
+  type UpstreamDatasetScan,
   type UpstreamFormatResult,
   type UpstreamHealth,
   type UpstreamInitModel,
+  type UpstreamLoraStatus,
   type UpstreamModelInventory,
+  type UpstreamPreprocessStatus,
   type UpstreamQueryItem,
   type UpstreamRandomSample,
   type UpstreamReleaseTask,
+  type UpstreamScore,
   type UpstreamStats,
+  type UpstreamTensorInfo,
+  type UpstreamTrainingStatus,
 } from '../schemas/upstreamSchemas.js';
 
 export type { FetchAudioOptions, ReleaseTaskFiles, UploadedAudioFile };
@@ -103,6 +117,97 @@ export class AceStepClient {
 
   async createRandomSample(sampleType: string): Promise<UpstreamRandomSample> {
     return this.requestJson('POST', '/create_random_sample', randomSampleDataSchema, { body: { sample_type: sampleType } });
+  }
+
+  /* ---------- 扩展能力：LoRA 运行时 ---------- */
+
+  async loraStatus(): Promise<UpstreamLoraStatus> {
+    return this.requestJson('GET', '/v1/lora/status', loraStatusDataSchema);
+  }
+
+  async loadLora(loraPath: string, adapterName?: string): Promise<UpstreamLoraStatus> {
+    await this.requestJson('POST', '/v1/lora/load', loraMessageDataSchema, {
+      body: adapterName === undefined ? { lora_path: loraPath } : { lora_path: loraPath, adapter_name: adapterName },
+      timeoutMs: 600_000,
+    });
+    return this.loraStatus();
+  }
+
+  async unloadLora(): Promise<UpstreamLoraStatus> {
+    await this.requestJson('POST', '/v1/lora/unload', loraMessageDataSchema, { timeoutMs: 600_000 });
+    return this.loraStatus();
+  }
+
+  async toggleLora(useLora: boolean): Promise<UpstreamLoraStatus> {
+    await this.requestJson('POST', '/v1/lora/toggle', loraMessageDataSchema, { body: { use_lora: useLora } });
+    return this.loraStatus();
+  }
+
+  async setLoraScale(scale: number, adapterName?: string): Promise<UpstreamLoraStatus> {
+    await this.requestJson('POST', '/v1/lora/scale', loraMessageDataSchema, {
+      body: adapterName === undefined ? { scale } : { scale, adapter_name: adapterName },
+    });
+    return this.loraStatus();
+  }
+
+  /* ---------- 扩展能力：训练与数据集 ---------- */
+
+  async trainingStatus(): Promise<UpstreamTrainingStatus> {
+    return this.requestJson('GET', '/v1/training/status', trainingStatusDataSchema);
+  }
+
+  async startTraining(payload: Record<string, unknown>): Promise<UpstreamTrainingStatus> {
+    await this.requestJson('POST', '/v1/training/start', trainingMessageDataSchema, { body: payload, timeoutMs: 600_000 });
+    return this.trainingStatus();
+  }
+
+  async stopTraining(): Promise<UpstreamTrainingStatus> {
+    await this.requestJson('POST', '/v1/training/stop', trainingMessageDataSchema, { body: {} });
+    return this.trainingStatus();
+  }
+
+  async exportTraining(exportPath: string, loraOutputDir: string): Promise<UpstreamTrainingStatus & { export_path?: string }> {
+    return this.requestJson('POST', '/v1/training/export', trainingMessageDataSchema, {
+      body: { export_path: exportPath, lora_output_dir: loraOutputDir },
+      timeoutMs: 900_000,
+    });
+  }
+
+  async loadTensorInfo(tensorDir: string): Promise<UpstreamTensorInfo> {
+    return this.requestJson('POST', '/v1/training/load_tensor_info', tensorInfoDataSchema, { body: { tensor_dir: tensorDir } });
+  }
+
+  async scanDataset(payload: Record<string, unknown>): Promise<UpstreamDatasetScan> {
+    return this.requestJson('POST', '/v1/dataset/scan', datasetScanDataSchema, { body: payload, timeoutMs: 600_000 });
+  }
+
+  async loadDataset(datasetPath: string): Promise<UpstreamDatasetScan> {
+    return this.requestJson('POST', '/v1/dataset/load', datasetScanDataSchema, { body: { dataset_path: datasetPath } });
+  }
+
+  async preprocessDataset(payload: Record<string, unknown>): Promise<UpstreamDatasetScan> {
+    return this.requestJson('POST', '/v1/dataset/preprocess_async', datasetScanDataSchema, {
+      body: payload,
+      timeoutMs: 600_000,
+    });
+  }
+
+  async preprocessStatus(): Promise<UpstreamPreprocessStatus> {
+    return this.requestJson('GET', '/v1/dataset/preprocess_status', preprocessStatusDataSchema);
+  }
+
+  async preprocessStatusById(taskId: string): Promise<UpstreamPreprocessStatus> {
+    return this.requestJson('GET', `/v1/dataset/preprocess_status/${encodeURIComponent(taskId)}`, preprocessStatusDataSchema);
+  }
+
+  /* ---------- 扩展能力：评分与 LRC（需要 acestep-api 提供对应接口） ---------- */
+
+  async scoreAudio(payload: Record<string, unknown>): Promise<UpstreamScore> {
+    return this.requestJson('POST', '/v1/score', scoreDataSchema, { body: payload, timeoutMs: 900_000 });
+  }
+
+  async lrcAudio(payload: Record<string, unknown>): Promise<UpstreamScore> {
+    return this.requestJson('POST', '/v1/lrc', scoreDataSchema, { body: payload, timeoutMs: 900_000 });
   }
 
   /** 获取音频文件响应（原始 Response，由路由负责流式转发） */

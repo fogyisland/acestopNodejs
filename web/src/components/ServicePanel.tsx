@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { toErrorMessage } from '../api/client';
 import type { ModelsResponse, PlatformHealth, StatsResponse } from '../api/types';
 import { formatSeconds } from '../lib/format';
+import { LoraSection } from './LoraSection';
 import { Button, SectionLabel, StatusDot } from './ui/controls';
 
 interface ServicePanelProps {
@@ -263,6 +264,8 @@ export function ServicePanel({
             </p>
           )}
         </section>
+
+        <LoraSection backendKind={upstream?.backend ?? 'python'} />
       </aside>
     </div>
   );

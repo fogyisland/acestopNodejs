@@ -1,6 +1,7 @@
 import type { CreateTaskInput, FormatInputRequest, InitModelRequest } from '../schemas/taskSchemas.js';
 import type { LyricsExpansionResult, LyricsRequest } from '../schemas/lyricsSchemas.js';
 import type { GenerationOutput, StoredTask, TaskStatus } from '../types/task.js';
+import type { AnalysisCapability, LoraCapability, ScoringCapability, TrainingCapability } from './extendedTypes.js';
 
 /** 网关转发给推理服务的上传文件（已在内存中） */
 export interface UploadedAudioFile {
@@ -128,6 +129,15 @@ export interface FetchAudioOptions {
  */
 export interface InferenceBackend {
   readonly kind: 'python' | 'cpp';
+
+  /** LoRA / LoKr 运行时适配器管理（仅 Python 后端可用） */
+  readonly lora: LoraCapability;
+  /** 音频分析：LM Codes 与音乐理解（仅 Python 后端可用） */
+  readonly analysis: AnalysisCapability;
+  /** LoRA 训练与数据集管理（仅 Python 后端可用） */
+  readonly training: TrainingCapability;
+  /** 质量评分与 LRC 时间戳（仅 Python 后端可用） */
+  readonly scoring: ScoringCapability;
 
   /** 启动时调用：C++ 后端负责拉起推理进程并恢复中断的任务 */
   start(): Promise<void>;

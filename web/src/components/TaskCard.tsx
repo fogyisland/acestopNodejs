@@ -1,5 +1,6 @@
-import type { TaskStatus, TaskView } from '../api/types';
+import type { InferenceBackendKind, TaskStatus, TaskView } from '../api/types';
 import { formatClock, formatPercent } from '../lib/format';
+import { TakeAnalysis } from './TakeAnalysis';
 import { TakePlayer } from './TakePlayer';
 import { Button, StatusDot, type StatusTone } from './ui/controls';
 
@@ -61,10 +62,11 @@ interface TaskCardProps {
   task: TaskView;
   onRemove: () => void;
   onReuse: () => void;
+  backendKind: InferenceBackendKind;
 }
 
 /** 一条任务：状态、进度、生成结果与请求详情 */
-export function TaskCard({ task, onRemove, onReuse }: TaskCardProps) {
+export function TaskCard({ task, onRemove, onReuse, backendKind }: TaskCardProps) {
   const meta = STATUS_META[task.status];
   const isActive = task.status === 'queued' || task.status === 'running';
   const progressPercent = Math.round(Math.min(1, Math.max(0, task.progress ?? 0)) * 100);
@@ -124,12 +126,19 @@ export function TaskCard({ task, onRemove, onReuse }: TaskCardProps) {
           (task.outputs.length > 0 ? (
             <div className="grid gap-3">
               {task.outputs.map((output) => (
-                <TakePlayer
-                  key={output.index}
-                  playerId={`${task.taskId}-${output.index}`}
-                  output={output}
-                  downloadName={`acestep-${task.taskId.slice(0, 8)}-take${output.index + 1}.${audioFormat}`}
-                />
+                <div key={output.index}>
+                  <TakePlayer
+                    playerId={`${task.taskId}-${output.index}`}
+                    output={output}
+                    downloadName={`acestep-${task.taskId.slice(0, 8)}-take${output.index + 1}.${audioFormat}`}
+                  />
+                  <TakeAnalysis
+                    taskId={task.taskId}
+                    takeIndex={output.index}
+                    backendKind={backendKind}
+                    hasLyrics={output.lyrics.length > 0 || request.lyrics.length > 0}
+                  />
+                </div>
               ))}
             </div>
           ) : (

@@ -1,6 +1,7 @@
-import type { ModelInfo } from '../api/types';
+import type { InferenceBackendKind, ModelInfo } from '../api/types';
 import { TRACK_CLASSES, type TaskFiles, type TaskFormState } from '../lib/taskForm';
 import { AdvancedFields } from './AdvancedFields';
+import { AnalysisBox } from './AnalysisBox';
 import { AudioFileField } from './AudioFileField';
 import { SectionLabel, SelectInput, TextArea, TextInput, Toggle } from './ui/controls';
 
@@ -53,10 +54,11 @@ interface EditFieldsProps {
   files: TaskFiles;
   onFilesChange: (files: TaskFiles) => void;
   models: ModelInfo[];
+  backendKind: InferenceBackendKind;
 }
 
 /** 音频编辑：翻唱、局部重绘、音轨分离、叠加音轨、编曲补全 */
-export function EditFields({ form, setField, files, onFilesChange, models }: EditFieldsProps) {
+export function EditFields({ form, setField, files, onFilesChange, models, backendKind }: EditFieldsProps) {
   const taskType = form.taskType;
   const needsPrompt = taskType !== 'extract';
   const supportsLyrics = taskType === 'cover' || taskType === 'repaint';
@@ -94,6 +96,7 @@ export function EditFields({ form, setField, files, onFilesChange, models }: Edi
           onChange={(file) => onFilesChange({ ...files, referenceAudio: file })}
           hint="可选。用于引导音色和风格。"
         />
+        <AnalysisBox file={files.sourceAudio} backendKind={backendKind} />
       </div>
 
       {taskType === 'cover' && (
