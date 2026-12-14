@@ -110,6 +110,20 @@ def _load_audio_codes(audio_path: str) -> Optional[str]:
         return None
 
 
+def _encode_audio_to_codes(handler: Any, audio_path: str) -> Optional[str]:
+    """没有边车时，用 DiT 的音频编码器现算一份 LM Codes。"""
+
+    if handler is None:
+        return None
+    try:
+        codes = handler.convert_src_audio_to_codes(audio_path)
+    except Exception:  # pragma: no cover - 编码失败时按"没有 codes"处理
+        return None
+    if isinstance(codes, str) and codes.strip():
+        return codes
+    return None
+
+
 def register_scoring_routes(
     app: FastAPI,
     verify_api_key: Callable[..., Any],
@@ -127,10 +141,18 @@ def register_scoring_routes(
         if llm is None or not getattr(llm, "llm_initialized", False):
             return wrap_response(None, code=400, error="语言模型未加载，无法计算 PMI 评分。")
 
+        handler = getattr(app.state, "handler", None)
+
         codes = _load_audio_codes(request.audio_path)
+        if codes is None:
+            # 没有边车（例如旧版本生成的音频），用 DiT 编码器现算一份 codes
+            codes = _encode_audio_to_codes(handler, request.audio_path)
+        if codes is None:
+            return wrap_response(None, code=400, error="无法获取该音频的 LM Codes，无法计算评分。")
+
         scores, final_score, report = calculate_pmi_score_per_condition(
             llm,
-            codes or "",
+            codes,
             caption=request.caption,
             lyrics=request.lyrics,
             metadata=request.metadata or {},
@@ -141,11 +163,10 @@ def register_scoring_routes(
             "score": final_score,
             "scores": scores,
             "report": report,
-            "audio_codes_available": bool(codes),
+            "audio_codes_available": True,
         }
 
         # 有对齐工件时，额外给出 DiT 对齐评分
-        handler = getattr(app.state, "handler", None)
         tensors = _load_artifact(request.audio_path)
         if handler is not None and tensors is not None and request.lyrics.strip():
             try:

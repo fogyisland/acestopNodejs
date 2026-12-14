@@ -4,7 +4,16 @@ import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
   {
-    ignores: ['**/dist/**', '**/node_modules/**', '**/coverage/**', '**/*.d.ts', '**/.test-tmp-*/**'],
+    // .acestep-py 是克隆到本地的官方推理服务源码，不属于本项目代码
+    ignores: [
+      '**/dist/**',
+      '**/node_modules/**',
+      '**/coverage/**',
+      '**/*.d.ts',
+      '**/.test-tmp-*/**',
+      '.acestep-py/**',
+      '.acestep-cpp/**',
+    ],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,

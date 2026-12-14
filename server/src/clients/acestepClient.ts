@@ -88,7 +88,16 @@ export class AceStepClient {
   }
 
   async listModels(): Promise<UpstreamModelInventory> {
-    return this.requestJson('GET', '/v1/models', modelInventorySchema);
+    // 官方 /v1/models 被 OpenRouter 兼容层占用，返回的是 OpenAI 格式；
+    // 真正的模型清单在 /v1/model_inventory，老版本没有它时再回退。
+    try {
+      return await this.requestJson('GET', '/v1/model_inventory', modelInventorySchema);
+    } catch (error) {
+      if (error instanceof AppError && error.statusCode === 404) {
+        return this.requestJson('GET', '/v1/models', modelInventorySchema);
+      }
+      throw error;
+    }
   }
 
   async initModel(payload: Record<string, unknown>, options: RequestOptions = {}): Promise<UpstreamInitModel> {
@@ -367,6 +376,14 @@ export class AceStepClient {
 
   private toHttpError(status: number, detail: string): AppError {
     if (status === 401 || status === 403) {
+      if (detail.includes('path outside allowed directory')) {
+        return new AppError(
+          `推理服务上没有这个音频文件（${detail}）。它可能由另一种推理后端生成，只存在于本机。`,
+          404,
+          'NOT_FOUND',
+          { details: { upstreamStatus: status } },
+        );
+      }
       return new AppError(
         `ACE-Step 推理服务拒绝了请求（HTTP ${status}）：${detail}。请检查 ACESTEP_API_KEY 是否与推理服务一致。`,
         502,

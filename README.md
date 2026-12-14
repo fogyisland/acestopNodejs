@@ -66,6 +66,9 @@ C++ 后端（ace-server）没有这些接口，界面会明确提示并禁用入
 | **LoRA 运行时** | 服务面板 → LoRA 适配器 | 加载适配器目录或 safetensors、启用停用、强度滑杆 |
 | **质量评分 / LRC** | 每条结果下方的「评分」「LRC」按钮 | 评分与 LRC 需要给 acestep-api 打补丁，见 [docs/DEPLOY_ACESTEP_SCORING.md](docs/DEPLOY_ACESTEP_SCORING.md) |
 
+本机（RTX 4060 8GB + `acestep-5Hz-lm-0.6B`）实测：音乐理解给出 `BPM 80 / E major / 4 拍 / folk`，
+质量评分 `0.6178`（caption 0.9876、lyrics 0.0014），LRC 给到 `[00:07.18]The rain has stopped` 这样的真实时间轴。
+
 ### C++ 后端的进程管理
 
 - 由 Node 拉起 `ace-server`，等待**真正就绪**（不是进程存活就当就绪）
@@ -107,6 +110,31 @@ Node.js 网关（Express 5 + TypeScript）   任务历史：data/tasks.json
 | LoRA 训练与数据集 | 支持 | 不支持（返回 501） |
 | 质量评分 / LRC | 支持（需给 acestep-api 打补丁） | 不支持（返回 501） |
 
+## 本地 Python 推理服务
+
+不想单独装 Python 环境时，可以把官方推理服务装在项目目录里（`.acestep-py/`，已 gitignore）：
+
+```bash
+mkdir -p .acestep-py
+git clone --depth 1 https://github.com/ACE-Step/ACE-Step-1.5.git .acestep-py/ACE-Step-1.5
+cd .acestep-py/ACE-Step-1.5
+
+# Windows + Python 3.12：把 uv 的解析环境锁到本机，避免为 3.11 分支拉 Linux 的 flash-attn wheel
+# 在 pyproject.toml 的 [tool.uv] 里加：environments = ["sys_platform == 'win32' and python_version == '3.12'"]
+
+uv sync --python 3.12
+uv run acestep-download --dir ../checkpoints
+```
+
+然后用脚本启动（配置在 `.acestep-py/acestep-api.env`）：
+
+```powershell
+powershell -ExecutionPolicy ByPass -File scripts/start-python-backend.ps1
+```
+
+平台侧把 `.env` 改成 `INFERENCE_BACKEND=python` 即可对接。详见 [docs/DEPLOY_ACESTEP.md](docs/DEPLOY_ACESTEP.md)。
+
+
 ## 目录结构
 
 ```
@@ -130,6 +158,7 @@ Acestep15/
 │       ├── hooks/              任务轮询、服务状态
 │       └── lib/                表单转换、格式化
 ├── scripts/check-upstream.mjs  推理服务连通性检查
+├── scripts/start-python-backend.ps1  启动本地 Python 推理服务
 ├── docs/DEPLOY_ACESTEP.md      Python 推理服务部署指南
 ├── docs/DEPLOY_ACESTEP_CPP.md  C++ 推理后端部署指南
 ├── docs/DEPLOY_ACESTEP_SCORING.md  质量评分与 LRC 的上游补丁说明

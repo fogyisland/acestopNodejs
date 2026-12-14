@@ -41,6 +41,34 @@ uv run acestep-api
 
 > 推理服务的队列和任务状态都在内存里，**必须单进程运行**（官方启动方式已固定 `workers=1`）。不要用多 worker 的方式横向扩展。
 
+### 方式 C：装在平台目录里（本仓库的实际做法）
+
+为了不污染系统环境，本仓库把推理服务装在 `.acestep-py/` 下（已 gitignore）：
+
+```bash
+# 1. 克隆到目录里
+mkdir -p .acestep-py
+git clone --depth 1 https://github.com/ACE-Step/ACE-Step-1.5.git .acestep-py/ACE-Step-1.5
+cd .acestep-py/ACE-Step-1.5
+
+# 2. Windows + Python 3.12：把 uv 的解析环境锁到本机，避免为 3.11 分支去拉
+#    Linux/macOS 的 flash-attn 预编译 wheel（那个地址在 Windows 上拉不通）
+#    在 pyproject.toml 的 [tool.uv] 里加一行：
+#      environments = ["sys_platform == 'win32' and python_version == '3.12'"]
+
+# 3. 装依赖（.venv 就在 .acestep-py/ACE-Step-1.5/.venv）
+uv sync --python 3.12
+
+# 4. 复制配置并按需修改
+copy ..\..\.acestep-py\acestep-api.env .env
+
+# 5. 启动（首次运行会自动下载模型）
+uv run acestep-api
+```
+
+本机实测：8GB 显存的笔记本用 `acestep-v15-turbo` + `acestep-5Hz-lm-0.6B`（`ACESTEP_LM_BACKEND=pt`）。
+`pt` 后端不需要 flash-attn，也就不需要那套只在 Linux/macOS 有预编译 wheel 的依赖。
+
 ## 3. 按显存选择模型
 
 摘自官方 README 的建议，平台会自动适配：

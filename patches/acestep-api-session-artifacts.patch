@@ -1,0 +1,52 @@
+﻿diff --git a/acestep/api/route_setup.py b/acestep/api/route_setup.py
+index 74fa874..e9faa91 100644
+--- a/acestep/api/route_setup.py
++++ b/acestep/api/route_setup.py
+@@ -16,6 +16,7 @@ from acestep.api.http.query_result_route import register_query_result_route
+ from acestep.api.http.reinitialize_route import register_reinitialize_route
+ from acestep.api.http.release_task_route import register_release_task_route
+ from acestep.api.http.sample_format_routes import register_sample_format_routes
++from acestep.api.http.scoring_routes import register_scoring_routes
+ from acestep.api.train_api_service import register_training_api_routes
+ from acestep.openrouter_adapter import create_openrouter_router
+ 
+@@ -101,6 +102,8 @@ def configure_api_routes(
+ 
+     register_lora_routes(app=app, verify_api_key=verify_api_key, wrap_response=wrap_response)
+ 
++    register_scoring_routes(app=app, verify_api_key=verify_api_key, wrap_response=wrap_response)
++
+     register_reinitialize_route(
+         app=app,
+         verify_api_key=verify_api_key,
+diff --git a/acestep/inference.py b/acestep/inference.py
+index dc11604..8b7ad94 100644
+--- a/acestep/inference.py
++++ b/acestep/inference.py
+@@ -1056,6 +1056,26 @@ def generate_music(
+                     logger.error(f"[generate_music] Failed to save audio file: {e}")
+                     audio_path = ""  # Fallback to empty path
+ 
++                # Save the session artifacts (cross-attention tensors) and the JSON sidecar
++                # next to the audio file, so that score / LRC endpoints can reuse them.
++                if audio_path:
++                    try:
++                        from acestep.ui.gradio.events.results.session_artifacts import (
++                            persist_sample_session_artifacts,
++                        )
++
++                        json_path = os.path.splitext(audio_path)[0] + ".json"
++                        persist_sample_session_artifacts(
++                            extra_outputs=dit_extra_outputs,
++                            sample_idx=idx,
++                            json_path=json_path,
++                            audio_params=audio_params,
++                        )
++                        with open(json_path, "w", encoding="utf-8") as f:
++                            json.dump(audio_params, f, indent=2, ensure_ascii=False)
++                    except Exception as e:
++                        logger.warning(f"[generate_music] Failed to persist session artifacts: {e}")
++
+             audio_dict = {
+                 "path": audio_path or "",  # File path (saved here, not in handler)
+                 "tensor": audio_tensor,  # Audio tensor [channels, samples], CPU, float32

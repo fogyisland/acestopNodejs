@@ -171,6 +171,16 @@ export function expandLyricsWithRules(input: LyricsRuleInput): LyricsRuleResult 
   const hasContent = parsed.some((section) => section.lines.length > 0);
 
   if (!hasContent) {
+    const trimmed = input.lyrics.trim();
+    if (trimmed.length > 0) {
+      // 原歌词里没有句子，但有标记（例如语言模型写的 [Instrumental]），原样保留
+      return {
+        lyrics: trimmed,
+        note: '原歌词没有可展开的句子，已原样保留。',
+        sections: parsed.map((section) => section.title),
+      };
+    }
+
     const count = targetSectionCount(input.duration, input.sections);
     const skeleton = buildTemplate(count)
       .map((title) => `[${title}]`)

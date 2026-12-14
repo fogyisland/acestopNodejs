@@ -249,12 +249,15 @@ export function createPythonExtendedCapabilities(options: PythonExtendedOptions)
   const scoring: ScoringCapability = {
     supported: true,
     async score(input: ScoringInput): Promise<ScoreResult> {
-      const raw = await client.scoreAudio({
-        audio_path: input.audioPath,
-        lyrics: input.lyrics,
-        vocal_language: input.vocalLanguage,
-        duration: input.duration,
-      });
+      const raw = await withAudioHint(
+        client.scoreAudio({
+          audio_path: input.audioPath,
+          lyrics: input.lyrics,
+          vocal_language: input.vocalLanguage,
+          duration: input.duration,
+        }),
+        '评分',
+      );
       const score = raw.score ?? raw.lyrics_score ?? raw.dit_score ?? null;
       const details: Record<string, unknown> = {};
       if (raw.scores !== undefined) details.scores = raw.scores;
@@ -268,12 +271,15 @@ export function createPythonExtendedCapabilities(options: PythonExtendedOptions)
       };
     },
     async lrc(input: ScoringInput): Promise<{ lrc: string; message: string }> {
-      const raw = await client.lrcAudio({
-        audio_path: input.audioPath,
-        lyrics: input.lyrics,
-        vocal_language: input.vocalLanguage,
-        duration: input.duration,
-      });
+      const raw = await withAudioHint(
+        client.lrcAudio({
+          audio_path: input.audioPath,
+          lyrics: input.lyrics,
+          vocal_language: input.vocalLanguage,
+          duration: input.duration,
+        }),
+        'LRC 生成',
+      );
       return {
         lrc: asString(raw.lrc_text),
         message: asString(raw.message) || 'LRC 生成完成',
@@ -378,4 +384,25 @@ function delay(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
+}
+
+/**
+ * 上游找不到音频时补一句解释：这类音频往往是由另一种后端生成的，
+ * 文件并不在推理服务上。
+ */
+async function withAudioHint<T>(promise: Promise<T>, feature: string): Promise<T> {
+  try {
+    return await promise;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (message.includes('HTTP 404')) {
+      throw new AppError(
+        `${feature}失败：推理服务上没有这条音频文件。它可能由另一种推理后端生成，只存在于本机。`,
+        502,
+        'UPSTREAM_ERROR',
+        { cause: error },
+      );
+    }
+    throw error;
+  }
 }

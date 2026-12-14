@@ -31,6 +31,34 @@ describe('歌词规则引擎', () => {
     expect(sections[0]?.lines).toHaveLength(2);
   });
 
+  it('只有标记没有句子时原样保留，不生成空骨架', () => {
+    const result = expandLyricsWithRules({
+      prompt: '流行摇滚',
+      lyrics: '[Instrumental]',
+      language: 'zh',
+      duration: 120,
+      sections: null,
+      style: 'polish',
+    });
+
+    expect(result.lyrics).toBe('[Instrumental]');
+    expect(result.note).toContain('原样保留');
+  });
+
+  it('完全没有歌词时给出建议结构', () => {
+    const result = expandLyricsWithRules({
+      prompt: '流行摇滚',
+      lyrics: '',
+      language: 'zh',
+      duration: 120,
+      sections: null,
+      style: 'polish',
+    });
+
+    expect(result.lyrics).toContain('[Verse]');
+    expect(result.note).toContain('建议的段落结构');
+  });
+
   it('扩写模式按结构模板复用已有句子', () => {
     const result = expandLyricsWithRules({
       prompt: '流行摇滚',

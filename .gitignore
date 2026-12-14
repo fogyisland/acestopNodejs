@@ -3,6 +3,7 @@ dist/
 coverage/
 data/
 .acestep-cpp/
+.acestep-py/
 .test-tmp-*/
 .env
 .env.local
