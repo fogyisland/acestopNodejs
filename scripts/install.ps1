@@ -67,6 +67,12 @@ if ($SkipInstall) {
 Write-Host '==> 生成配置文件 .env'
 # uv 可能不在服务的 PATH 里，写绝对路径，托管启动才拉得起来
 $uvResolved = (Get-Command uv -ErrorAction SilentlyContinue | Select-Object -First 1)
+if ($SetupBackend -and -not $uvResolved) {
+    Write-Host '错误：没有找到 uv，装 Python 推理环境需要它。' -ForegroundColor Red
+    Write-Host '  安装：https://docs.astral.sh/uv/getting-started/installation/' -ForegroundColor Yellow
+    Write-Host '  Windows 也可以用：powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"' -ForegroundColor Yellow
+    exit 1
+}
 
 $envArgs = @(
     '--out', '.env',

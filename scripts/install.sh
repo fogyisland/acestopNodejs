@@ -102,6 +102,11 @@ fi
 echo "==> 生成配置文件 .env"
 # uv 可能不在服务的 PATH 里，写绝对路径，托管启动才拉得起来
 UV_COMMAND="$(command -v uv || true)"
+if [[ "$SETUP_BACKEND" == "true" && -z "$UV_COMMAND" ]]; then
+  echo "错误：没有找到 uv，装 Python 推理环境需要它。" >&2
+  echo "  安装：https://docs.astral.sh/uv/getting-started/installation/" >&2
+  exit 1
+fi
 
 ENV_ARGS=(
   --out .env

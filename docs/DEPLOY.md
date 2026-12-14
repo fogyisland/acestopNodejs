@@ -21,7 +21,40 @@ Releases 里提供打包好的压缩包：
 
 包里是源码 + 锁文件 + 构建脚本 + 安装脚本，不含 `node_modules`、模型和密钥。
 
-### 安装步骤
+### 完整链路（一条命令）
+
+```bash
+# Linux / macOS
+tar -xzf acestep15-node-platform-1.0.0.tar.gz && cd acestep15-node-platform-1.0.0
+./scripts/install.sh --port 3001 --backend python --python-port 8001 --setup-backend
+```
+
+```powershell
+# Windows
+Expand-Archive acestep15-node-platform-1.0.0.zip -DestinationPath .
+cd acestep15-node-platform-1.0.0
+powershell -ExecutionPolicy ByPass -File scripts\install.ps1 -Port 3001 -Backend python -PythonPort 8001 -SetupBackend
+```
+
+这条命令会把整条链路走完：
+
+| 步骤 | 做什么 | 耗时（本机实测） |
+|---|---|---|
+| 1 | 检查 Node.js ≥ 22.12 | 秒级 |
+| 2 | `npm ci` 装平台依赖 | 1–3 分钟 |
+| 3 | 生成 `.env`（端口、托管模式、uv 路径） | 秒级 |
+| 4 | `npm run build` 构建网关与界面 | 1–2 分钟 |
+| 5 | 装 **portable Python** 到 `.acestep-py/python` | 30 秒 |
+| 6 | `uv sync` 装推理依赖（约 8 GB 缓存） | 5–15 分钟 |
+| 7 | 下载模型到 `.acestep-py/ACE-Step-1.5/checkpoints`（约 11 GB） | 5–15 分钟 |
+| 8 | 启动平台，托管模式自动拉起 `acestep-api` | 1–2 分钟（等模型加载） |
+
+装完 `http://127.0.0.1:3001` 就能用，推理服务的接口也由平台反向代理到 `/upstream/*`。
+
+> **不需要预装 Python，不需要装 CUDA Toolkit** —— 只要有 NVIDIA 驱动。
+> 详见 [DEPLOY_ACESTEP.md 的「CUDA 需要单独装吗？」](DEPLOY_ACESTEP.md#11-cuda-需要单独装吗)。
+
+### 安装步骤（分步版）
 
 ```bash
 # 1. 解压

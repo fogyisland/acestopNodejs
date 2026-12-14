@@ -274,6 +274,17 @@ powershell -ExecutionPolicy ByPass -File scripts\install.ps1 -Port 3001 -Backend
 安装脚本会检查 Node → `npm ci` → 生成 `.env`（端口等参数）→ 构建 → 启动。
 完整部署说明（后台运行、systemd、升级回滚、端口一览、常见问题）见 [docs/DEPLOY.md](docs/DEPLOY.md)。
 
+**连推理服务一起装好**（加 `--setup-backend` / `-SetupBackend`）：
+
+```bash
+./scripts/install.sh --port 3001 --backend python --python-port 8001 --setup-backend
+```
+
+这一条命令把整条链路走完：装平台依赖 → 装 **portable Python**（机器上不用预装 Python）
+→ 装推理依赖（8 GB）→ 下模型（11 GB）→ 启动平台并托管拉起 `acestep-api`。
+装完直接访问 `http://127.0.0.1:3001` 就能用。
+**不需要装 CUDA Toolkit**，只要有 NVIDIA 驱动即可。
+
 **可选：接云端大模型写词**（显存不够加载语言模型时很有用）
 
 ```ini
