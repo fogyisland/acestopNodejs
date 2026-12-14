@@ -35,6 +35,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 CACHE_DIR="${PREFETCH_DIR}/uv-cache"
+UV_DIR="${PREFETCH_DIR}/uv"
 PYTHON_DIR="${PREFETCH_DIR}/python"
 MODELS_DIR="${PREFETCH_DIR}/models"
 FAILURES=()
@@ -74,8 +75,21 @@ echo ''
 
 [[ -d "$PREFETCH_DIR" ]] && step '预下载目录存在' true "$PREFETCH_DIR" || step '预下载目录存在' false "$PREFETCH_DIR"
 [[ -d "$CACHE_DIR" ]] && step '依赖缓存目录存在' true "$CACHE_DIR" || step '依赖缓存目录存在' false "$CACHE_DIR"
+[[ -d "$UV_DIR" ]] && step 'uv 目录存在' true "$UV_DIR" || step 'uv 目录存在' false "$UV_DIR"
 [[ -d "$PYTHON_DIR" ]] && step 'Python 目录存在' true "$PYTHON_DIR" || step 'Python 目录存在' false "$PYTHON_DIR"
 [[ -d "$MODELS_DIR" ]] && step '模型目录存在' true "$MODELS_DIR" || step '模型目录存在' false "$MODELS_DIR"
+
+# uv（独立可执行文件，目标机器不用预装）
+if [[ -x "${UV_DIR}/uv" ]]; then
+  uv_text="$("${UV_DIR}/uv" --version 2>&1 | tail -n 1)"
+  if [[ $? -eq 0 ]]; then
+    step 'uv 可执行' true "$uv_text"
+  else
+    step 'uv 可执行' false "$uv_text"
+  fi
+else
+  step 'uv 可执行' false '目录里找不到 uv 可执行文件'
+fi
 
 # portable Python
 PORTABLE_PYTHON=""

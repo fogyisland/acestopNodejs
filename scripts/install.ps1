@@ -64,14 +64,33 @@ if ($SkipInstall) {
     if ($LASTEXITCODE -ne 0) { Write-Host '依赖安装失败' -ForegroundColor Red; exit 1 }
 }
 
+if ($SetupBackend) {
+    if ($Backend -ne 'python') {
+        Write-Host ''
+        Write-Host '注意：-SetupBackend 只对 Python 后端有效，当前选的是 cpp，已跳过。' -ForegroundColor Yellow
+    } else {
+        Write-Host ''
+        Write-Host '==> 准备 Python 推理服务（项目内 uv + portable Python + 依赖 + 模型）'
+        Write-Host '    这一步会下载约 19 GB（uv 22 MB + Python 60 MB + 依赖 8 GB + 模型 11 GB）' -ForegroundColor DarkGray
+        Write-Host '    机器上不需要预装 Python，也不需要预装 uv。' -ForegroundColor DarkGray
+        $setupScript = Join-Path $scriptDir 'setup-python-backend.ps1'
+        & powershell -ExecutionPolicy ByPass -File $setupScript
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host 'Python 推理服务准备失败，平台仍可安装，但推理后端需要手动处理。' -ForegroundColor Yellow
+        }
+    }
+}
+
 Write-Host '==> 生成配置文件 .env'
-# uv 可能不在服务的 PATH 里，写绝对路径，托管启动才拉得起来
-$uvResolved = (Get-Command uv -ErrorAction SilentlyContinue | Select-Object -First 1)
-if ($SetupBackend -and -not $uvResolved) {
-    Write-Host '错误：没有找到 uv，装 Python 推理环境需要它。' -ForegroundColor Red
-    Write-Host '  安装：https://docs.astral.sh/uv/getting-started/installation/' -ForegroundColor Yellow
-    Write-Host '  Windows 也可以用：powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"' -ForegroundColor Yellow
-    exit 1
+# uv 优先用项目内那份（环境准备时下载的），系统里没装 uv 也能用
+$uvCommand = $null
+$projectUv = Join-Path (Join-Path $Prefix '.acestep-py\uv') 'uv.exe'
+if (-not (Test-Path $projectUv)) { $projectUv = Join-Path (Join-Path $Prefix '.acestep-py\uv') 'uv' }
+if (Test-Path $projectUv) {
+    $uvCommand = $projectUv
+} else {
+    $uvResolved = (Get-Command uv -ErrorAction SilentlyContinue | Select-Object -First 1)
+    if ($uvResolved) { $uvCommand = $uvResolved.Source }
 }
 
 $envArgs = @(
@@ -86,7 +105,7 @@ $envArgs = @(
 )
 # 托管模式只在「装了推理环境」时打开：平台自己拉起 acestep-api，整套一条命令跑起来
 if ($SetupBackend -and $Backend -eq 'python') { $envArgs += @('--python-managed', 'true') }
-if ($uvResolved) { $envArgs += @('--python-command', $uvResolved.Source) }
+if ($uvCommand) { $envArgs += @('--python-command', $uvCommand) }
 
 & node (Join-Path $scriptDir 'write-env.mjs') @envArgs
 if ($LASTEXITCODE -ne 0) { Write-Host '配置生成失败' -ForegroundColor Red; exit 1 }
@@ -106,22 +125,6 @@ if ($SkipBuild) {
 }
 
 New-Item -ItemType Directory -Force -Path $DataDir | Out-Null
-
-if ($SetupBackend) {
-    if ($Backend -ne 'python') {
-        Write-Host ''
-        Write-Host '注意：-SetupBackend 只对 Python 后端有效，当前选的是 cpp，已跳过。' -ForegroundColor Yellow
-    } else {
-        Write-Host ''
-        Write-Host '==> 准备 Python 推理服务（portable Python + 依赖 + 模型）'
-        Write-Host '    这一步会下载约 19 GB（依赖 8 GB + 模型 11 GB），请确保磁盘够用。' -ForegroundColor DarkGray
-        $setupScript = Join-Path $scriptDir 'setup-python-backend.ps1'
-        & powershell -ExecutionPolicy ByPass -File $setupScript
-        if ($LASTEXITCODE -ne 0) {
-            Write-Host 'Python 推理服务准备失败，平台仍可安装，但推理后端需要手动处理。' -ForegroundColor Yellow
-        }
-    }
-}
 
 if ($Backend -eq 'cpp') {
     $cppBin = (Select-String -Path '.env' -Pattern '^CPP_SERVER_BIN=(.+)$' | Select-Object -First 1).Matches.Groups[1].Value

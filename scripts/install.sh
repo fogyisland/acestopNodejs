@@ -99,13 +99,28 @@ else
   echo "==> 跳过依赖安装"
 fi
 
+if [[ "$SETUP_BACKEND" == "true" ]]; then
+  if [[ "$BACKEND" != "python" ]]; then
+    echo ''
+    echo '注意：--setup-backend 只对 Python 后端有效，当前选的是 cpp，已跳过。'
+  else
+    echo ''
+    echo '==> 准备 Python 推理服务（项目内 uv + portable Python + 依赖 + 模型）'
+    echo '    这一步会下载约 19 GB（uv 22 MB + Python 60 MB + 依赖 8 GB + 模型 11 GB）'
+    echo '    机器上不需要预装 Python，也不需要预装 uv。'
+    if ! "$SCRIPT_DIR/setup-python-backend.sh"; then
+      echo 'Python 推理服务准备失败，平台仍可安装，但推理后端需要手动处理。' >&2
+    fi
+  fi
+fi
+
 echo "==> 生成配置文件 .env"
-# uv 可能不在服务的 PATH 里，写绝对路径，托管启动才拉得起来
-UV_COMMAND="$(command -v uv || true)"
-if [[ "$SETUP_BACKEND" == "true" && -z "$UV_COMMAND" ]]; then
-  echo "错误：没有找到 uv，装 Python 推理环境需要它。" >&2
-  echo "  安装：https://docs.astral.sh/uv/getting-started/installation/" >&2
-  exit 1
+# uv 优先用项目内那份（环境准备时下载的），系统里没装 uv 也能用
+UV_COMMAND=""
+if [[ -x "$PREFIX/.acestep-py/uv/uv" ]]; then
+  UV_COMMAND="$PREFIX/.acestep-py/uv/uv"
+elif command -v uv >/dev/null 2>&1; then
+  UV_COMMAND="$(command -v uv)"
 fi
 
 ENV_ARGS=(
@@ -141,20 +156,6 @@ else
 fi
 
 mkdir -p "$DATA_DIR"
-
-if [[ "$SETUP_BACKEND" == "true" ]]; then
-  if [[ "$BACKEND" != "python" ]]; then
-    echo ''
-    echo '注意：--setup-backend 只对 Python 后端有效，当前选的是 cpp，已跳过。'
-  else
-    echo ''
-    echo '==> 准备 Python 推理服务（portable Python + 依赖 + 模型）'
-    echo '    这一步会下载约 19 GB（依赖 8 GB + 模型 11 GB），请确保磁盘够用。'
-    if ! "$SCRIPT_DIR/setup-python-backend.sh"; then
-      echo 'Python 推理服务准备失败，平台仍可安装，但推理后端需要手动处理。' >&2
-    fi
-  fi
-fi
 
 if [[ "$BACKEND" == "cpp" ]]; then
   if [[ -z "$(grep -E '^CPP_SERVER_BIN=.+' .env | cut -d= -f2-)" ]]; then

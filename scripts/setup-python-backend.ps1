@@ -3,25 +3,35 @@
   在项目目录里准备官方 Python 推理服务（acestep-api）。
 
 .DESCRIPTION
-  做五件事：克隆官方仓库 → 装 portable Python → 装依赖（uv）→ 准备模型 → 写好 .env。
-  完成后用 scripts\start-python-backend.ps1 启动服务。
+  做六件事，全部在项目目录内完成，不碰系统环境：
 
-  portable Python：uv 下载的独立 CPython 发行版，装在 .acestep-py\python 下，
-  不需要机器上预装 Python，虚拟环境的 base_prefix 也指向它（整个 Python 栈都在项目目录里）。
+    1. 下载并解压项目内的 uv（独立静态二进制，约 22 MB）到 .acestep-py\uv
+    2. 用它下载 portable Python 到 .acestep-py\python（独立 CPython 发行版，约 60 MB）
+    3. uv sync 装依赖（虚拟环境 .venv 的 base_prefix 指向第 2 步那份 Python）
+    4. 克隆官方仓库到 .acestep-py\ACE-Step-1.5
+    5. 下载模型到 .acestep-py\ACE-Step-1.5\checkpoints
+    6. 写好 .acestep-py\ACE-Step-1.5\.env
 
-  离线安装：依赖、portable Python、模型先用 scripts\prefetch-python-backend.ps1 预下载好，
-  拷贝到目标机器后用 -Offline -CacheDir -PythonDir -ModelsDir 安装。
+  机器上**不需要预装 Python，也不需要预装 uv**：
+    - uv 是独立可执行文件，放进项目目录后由脚本自己调用
+    - Python 由 uv 下载成 portable 发行版放在项目目录里
+    - 全程设置 UV_PYTHON_PREFERENCE=only-managed，uv 不会去用系统 Python
+
+  离线安装：依赖、portable Python、模型、uv 先用 scripts\prefetch-python-backend.ps1
+  预下载好，拷到目标机器后用 -Offline -UvDir -CacheDir -PythonDir -ModelsDir 安装。
 
 .EXAMPLE
   powershell -ExecutionPolicy ByPass -File scripts\setup-python-backend.ps1
 
 .EXAMPLE
-  powershell -ExecutionPolicy ByPass -File scripts\setup-python-backend.ps1 -Offline -CacheDir D:\prefetch\uv-cache -PythonDir D:\prefetch\python -ModelsDir D:\prefetch\models
+  powershell -ExecutionPolicy ByPass -File scripts\setup-python-backend.ps1 -Offline -UvDir D:\prefetch\uv -CacheDir D:\prefetch\uv-cache -PythonDir D:\prefetch\python -ModelsDir D:\prefetch\models
 #>
 [CmdletBinding()]
 param(
     [switch] $Update,
     [switch] $Offline,
+    [string] $UvDir = '',
+    [string] $UvVersion = '0.10.9',
     [string] $CacheDir = '',
     [string] $PythonDir = '',
     [string] $ModelsDir = '',
@@ -37,16 +47,33 @@ $upstream = 'https://github.com/ACE-Step/ACE-Step-1.5.git'
 $pythonVersion = '3.12'
 $lmModel = 'acestep-5Hz-lm-0.6B'
 
+# Windows PowerShell 5.1 没有 $IsWindows / $IsMacOS，$PSVersionTable.Platform 也是空的，
+# 这里用最朴素可靠的判断：$env:OS 在所有 Windows 上都是 Windows_NT。
+$onWindows = ($env:OS -eq 'Windows_NT')
+$onMacOS = $false
+if (-not $onWindows) {
+    try {
+        $onMacOS = [System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform(
+            [System.Runtime.InteropServices.OSPlatform]::OSX)
+    } catch {
+        $onMacOS = $false
+    }
+}
+
+if ([string]::IsNullOrWhiteSpace($UvDir)) { $UvDir = Join-Path $workDir 'uv' }
 if ([string]::IsNullOrWhiteSpace($CacheDir)) { $CacheDir = Join-Path $workDir 'uv-cache' }
 if ([string]::IsNullOrWhiteSpace($PythonDir)) { $PythonDir = Join-Path $workDir 'python' }
 $env:UV_CACHE_DIR = $CacheDir
+$env:UV_PYTHON_INSTALL_DIR = $PythonDir
+# 只用 uv 托管的 Python：系统里装没装 Python 都不影响
+$env:UV_PYTHON_PREFERENCE = 'only-managed'
 
 # ---------------------------------------------------------------------------
-# portable Python 相关
+# 工具函数
 # ---------------------------------------------------------------------------
 
 # 在目录里找 uv 装出来的 portable Python（只认带补丁号的真实目录，
-# 跳过 cpython-3.12 这种指向它的软链接/联接）
+# 跳过 cpython-3.12 这种指向它的软链接）
 function Get-PortablePython {
     param([string] $Dir)
     if (-not (Test-Path $Dir)) { return $null }
@@ -60,12 +87,59 @@ function Get-PortablePython {
     return $null
 }
 
-# ---------------------------------------------------------------------------
-# 克隆官方仓库
-# ---------------------------------------------------------------------------
+# 当前平台对应的 uv 发行包名
+function Get-UvAssetName {
+    $arch = switch ($env:PROCESSOR_ARCHITECTURE) {
+        'ARM64' { 'aarch64' }
+        default { 'x86_64' }
+    }
+    if ($onWindows) { return "uv-$arch-pc-windows-msvc.zip" }
+    if ($onMacOS) { return "uv-$arch-apple-darwin.tar.gz" }
+    return "uv-$arch-unknown-linux-gnu.tar.gz"
+}
 
-# Windows 的 git 走 schannel + HTTP/2 时经常中途断流（RPC failed / early EOF），
-# 强制 HTTP/1.1 并放宽限速，再重试几次。
+# 准备项目内的 uv：已有就用，没有就下载解压
+function Install-ProjectUv {
+    param([string] $Dir, [string] $Version)
+    $exeName = if ($onWindows) { 'uv.exe' } else { 'uv' }
+    $target = Join-Path $Dir $exeName
+    if (Test-Path $target) { return $target }
+
+    $asset = Get-UvAssetName
+    $url = "https://github.com/astral-sh/uv/releases/download/$Version/$asset"
+    $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("uv-" + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+    try {
+        Write-Host "    下载 uv $Version（$asset，约 22 MB）"
+        $archive = Join-Path $tmp $asset
+        Invoke-WebRequest -Uri $url -OutFile $archive -UseBasicParsing -TimeoutSec 900
+
+        $extractDir = Join-Path $tmp 'x'
+        New-Item -ItemType Directory -Force -Path $extractDir | Out-Null
+        if ($asset.EndsWith('.zip')) {
+            Expand-Archive -Path $archive -DestinationPath $extractDir -Force
+        } else {
+            & tar -xzf $archive -C $extractDir
+            if ($LASTEXITCODE -ne 0) { throw '解压 uv 压缩包失败' }
+        }
+
+        $files = Get-ChildItem $extractDir -Recurse -File
+        $uvFile = $files | Where-Object { $_.Name -eq $exeName } | Select-Object -First 1
+        if (-not $uvFile) { throw "压缩包里没有找到 $exeName" }
+
+        New-Item -ItemType Directory -Force -Path $Dir | Out-Null
+        Copy-Item $uvFile.FullName $target -Force
+        $uvxFile = $files | Where-Object { $_.Name -eq 'uvx.exe' -or $_.Name -eq 'uvx' } | Select-Object -First 1
+        if ($uvxFile) { Copy-Item $uvxFile.FullName (Join-Path $Dir $uvxFile.Name) -Force }
+        if (-not $onWindows) { & chmod '+x' $target }
+    } finally {
+        Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    return $target
+}
+
+# git 走 HTTP/2 时经常中途断流（RPC failed / early EOF），
+# 强制 HTTP/1.1 并放宽限速，再重试几次
 function Invoke-RobustClone {
     param([string] $Url, [string] $Dir, [int] $Attempts = 3)
     for ($attempt = 1; $attempt -le $Attempts; $attempt++) {
@@ -104,20 +178,25 @@ function Invoke-TarballFallback {
     }
 }
 
-Write-Host '==> 检查 uv'
-try {
-    $uvVersion = (& uv --version) 2>$null
-} catch {
-    $uvVersion = $null
-}
-if (-not $uvVersion) {
-    Write-Host '错误：没有找到 uv。安装：https://docs.astral.sh/uv/getting-started/installation/' -ForegroundColor Red
+# ---------------------------------------------------------------------------
+# 1. 项目内的 uv（独立可执行文件，不需要任何 Python）
+# ---------------------------------------------------------------------------
+Write-Host "==> 准备项目内的 uv（$UvDir）"
+$uvExe = Join-Path $UvDir $(if ($onWindows) { 'uv.exe' } else { 'uv' })
+if (Test-Path $uvExe) {
+    Write-Host "    已有：$uvExe"
+} elseif ($Offline) {
+    Write-Host "错误：离线安装需要 -UvDir 指向已备好的 uv 目录（当前：$UvDir）" -ForegroundColor Red
+    Write-Host '      预下载目录里应该有 uv 子目录，把它整个拷过来即可。' -ForegroundColor Yellow
     exit 1
+} else {
+    $uvExe = Install-ProjectUv -Dir $UvDir -Version $UvVersion
 }
-Write-Host "    $uvVersion"
+& $uvExe --version
+if ($LASTEXITCODE -ne 0) { Write-Host 'uv 无法执行' -ForegroundColor Red; exit 1 }
 
 # ---------------------------------------------------------------------------
-# 1. portable Python
+# 2. portable Python（uv 下载的独立 CPython 发行版）
 # ---------------------------------------------------------------------------
 $portablePython = Get-PortablePython -Dir $PythonDir
 if (-not $portablePython) {
@@ -126,18 +205,21 @@ if (-not $portablePython) {
         Write-Host '      预下载目录里应该有 python 子目录，把它整个拷过来即可。' -ForegroundColor Yellow
         exit 1
     }
-    Write-Host "==> 安装 portable Python $pythonVersion 到 $PythonDir"
+    Write-Host "==> 下载 portable Python $pythonVersion 到 $PythonDir"
     New-Item -ItemType Directory -Force -Path $PythonDir | Out-Null
-    & uv python install --install-dir $PythonDir $pythonVersion
-    if ($LASTEXITCODE -ne 0) { Write-Host 'portable Python 安装失败' -ForegroundColor Red; exit 1 }
+    & $uvExe python install --install-dir $PythonDir $pythonVersion
+    if ($LASTEXITCODE -ne 0) { Write-Host 'portable Python 下载失败' -ForegroundColor Red; exit 1 }
     $portablePython = Get-PortablePython -Dir $PythonDir
     if (-not $portablePython) {
-        Write-Host "错误：portable Python 安装后在 $PythonDir 里找不到解释器" -ForegroundColor Red
+        Write-Host "错误：portable Python 下载后在 $PythonDir 里找不到解释器" -ForegroundColor Red
         exit 1
     }
 }
 Write-Host "==> portable Python：$portablePython"
 
+# ---------------------------------------------------------------------------
+# 3. 克隆官方仓库
+# ---------------------------------------------------------------------------
 if ($Update) {
     Write-Host '==> 更新官方仓库'
     if (-not (Test-Path $repoDir)) {
@@ -196,15 +278,38 @@ try {
     # 否则 uv 会为 3.11 分支去拉另一个平台的预编译 wheel（Windows 上拉不通）
     $pyproject = Join-Path $repoDir 'pyproject.toml'
     $content = Get-Content $pyproject -Raw
-    $platformTag = switch ($PSVersionTable.Platform) {
-        'Unix' { if ($IsMacOS) { 'darwin' } else { 'linux' } }
-        default { 'win32' }
-    }
+    $platformTag = if ($onWindows) { 'win32' } elseif ($onMacOS) { 'darwin' } else { 'linux' }
     $expected = "environments = [`"sys_platform == '$platformTag' and python_version == '3.12'`"]"
-    if ($content -notmatch [regex]::Escape($expected)) {
+    # 上游的 pyproject 里已有 required-environments，判断时要锚定行首，
+    # 否则 required-environments 会被当成 environments 而漏改。
+    # 注意：不用 $ 收尾 —— .NET 的多行 $ 只认 \n，CRLF 文件会匹配不上。
+    $envLinePattern = '(?m)^environments = \[[^\r\n]*\]'
+    $existing = [regex]::Match($content, $envLinePattern).Value
+    if ($existing -ne $expected) {
         Write-Host "==> 锁定 uv 解析环境（$platformTag + Python 3.12）"
-        $addition = "$expected`r`n`r`n[tool.uv.sources]"
-        $content = $content -replace '\[tool\.uv\.sources\]', $addition
+        $evaluator = [System.Text.RegularExpressions.MatchEvaluator]{ param($match) $expected }
+        if ($existing) {
+            # 已经有 environments 行（可能是别的平台的），直接换成当前平台的
+            $content = [regex]::Replace($content, $envLinePattern, $evaluator, 1)
+        } else {
+            # 没有就插到 [tool.uv.sources] 之前（它属于 [tool.uv] 表）。
+            # 只匹配行首的段落标题：上游注释里也提到了 [tool.uv.sources]，
+            # 不锚定行首会把注释改坏，pyproject.toml 直接解析失败。
+            $prefix = "$expected`r`n`r`n"
+            $content = [regex]::Replace(
+                $content,
+                '(?m)^\[tool\.uv\.sources\]',
+                [System.Text.RegularExpressions.MatchEvaluator]{ param($match) $prefix + $match.Value },
+                1
+            )
+        }
+        # 自检：environments 行与段落标题都只能有一个
+        $envCount = ([regex]::Matches($content, '(?m)^environments = \[')).Count
+        $headerCount = ([regex]::Matches($content, '(?m)^\[tool\.uv\.sources\]')).Count
+        if ($envCount -ne 1 -or $headerCount -ne 1) {
+            Write-Host "错误：改写后 pyproject.toml 不合法（environments $envCount 个，段落 $headerCount 个）" -ForegroundColor Red
+            exit 1
+        }
         [System.IO.File]::WriteAllText($pyproject, $content, (New-Object System.Text.UTF8Encoding($false)))
     }
 
@@ -214,9 +319,9 @@ try {
             Write-Host "错误：离线安装需要 -CacheDir 指向已有的 uv 缓存（当前：$CacheDir）" -ForegroundColor Red
             exit 1
         }
-        & uv sync --offline --python $portablePython
+        & $uvExe sync --offline --python $portablePython
     } else {
-        & uv sync --python $portablePython
+        & $uvExe sync --python $portablePython
     }
     if ($LASTEXITCODE -ne 0) { Write-Host '依赖安装失败' -ForegroundColor Red; exit 1 }
 
@@ -232,9 +337,9 @@ try {
         } else {
             Write-Host "==> 下载模型（turbo + $lmModel）"
             New-Item -ItemType Directory -Force -Path $checkpointDir | Out-Null
-            & uv run acestep-download --dir $checkpointDir
+            & $uvExe run acestep-download --dir $checkpointDir
             if ($LASTEXITCODE -ne 0) { Write-Host '模型下载失败' -ForegroundColor Red; exit 1 }
-            & uv run acestep-download --model $lmModel --dir $checkpointDir
+            & $uvExe run acestep-download --model $lmModel --dir $checkpointDir
             if ($LASTEXITCODE -ne 0) { Write-Host '语言模型下载失败' -ForegroundColor Red; exit 1 }
         }
     }
@@ -252,12 +357,25 @@ try {
     Pop-Location
 }
 
+# 平台 .env 里如果写着 PYTHON_COMMAND=uv，改成项目内这份的绝对路径，
+# 这样平台启动时也不会用到系统里装的 uv
+$platformEnv = Join-Path $rootDir '.env'
+if (Test-Path $platformEnv) {
+    $platformContent = Get-Content $platformEnv -Raw
+    if ($platformContent -match '(?m)^PYTHON_COMMAND=.*$') {
+        $platformContent = $platformContent -replace '(?m)^PYTHON_COMMAND=.*$', "PYTHON_COMMAND=$uvExe"
+        [System.IO.File]::WriteAllText($platformEnv, $platformContent, (New-Object System.Text.UTF8Encoding($false)))
+        Write-Host "==> 平台 .env 的 PYTHON_COMMAND 已指向 $uvExe"
+    }
+}
+
 Write-Host ''
 Write-Host '准备完成。' -ForegroundColor Green
-Write-Host "  portable Python  $portablePython"
-Write-Host "  源码目录         $repoDir"
-Write-Host "  模型目录         $repoDir\checkpoints"
-Write-Host "  配置文件         $repoDir\.env"
+Write-Host "  uv              $uvExe"
+Write-Host "  portable Python $portablePython"
+Write-Host "  源码目录        $repoDir"
+Write-Host "  模型目录        $repoDir\checkpoints"
+Write-Host "  配置文件        $repoDir\.env"
 Write-Host ''
 Write-Host '启动：powershell -ExecutionPolicy ByPass -File scripts\start-python-backend.ps1'
 Write-Host '然后把平台 .env 的 INFERENCE_BACKEND 设成 python，ACESTEP_BASE_URL 指向服务地址。'

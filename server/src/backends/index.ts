@@ -180,7 +180,10 @@ export async function createPythonBackend(
       ACESTEP_API_HOST: configuredUrl.hostname || '127.0.0.1',
       // 装依赖时用的是项目内的 uv 缓存，托管启动也用同一个：
       // 离线机器上 uv 不需要再去默认缓存目录找包
-      ...(managed.uvCacheDir ? { UV_CACHE_DIR: managed.uvCacheDir } : {}),
+      ...(managed.uv.cacheDir ? { UV_CACHE_DIR: managed.uv.cacheDir } : {}),
+      // 只用 uv 托管的 Python（项目内那份 portable Python），不碰系统 Python
+      ...(managed.uv.pythonInstallDir ? { UV_PYTHON_INSTALL_DIR: managed.uv.pythonInstallDir } : {}),
+      ...(managed.uv.preference ? { UV_PYTHON_PREFERENCE: managed.uv.preference } : {}),
     },
   });
 

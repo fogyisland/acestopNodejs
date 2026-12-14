@@ -5,19 +5,26 @@
 #   ./scripts/setup-python-backend.sh                          # 全新安装（联网）
 #   ./scripts/setup-python-backend.sh --update                 # 只更新代码并重新装依赖
 #   ./scripts/setup-python-backend.sh --offline \
+#       --uv-dir     .acestep-py/prefetch/uv \
 #       --cache-dir  .acestep-py/prefetch/uv-cache \
 #       --python-dir .acestep-py/prefetch/python \
 #       --models-dir .acestep-py/prefetch/models              # 离线安装
 #
-# 做五件事：克隆官方仓库 → 装 portable Python → 装依赖（uv）→ 准备模型 → 写好 .env
-# 完成后用
-#   cd .acestep-py/ACE-Step-1.5 && uv run acestep-api
-# 启动服务。
+# 做六件事，全部在项目目录内完成，不碰系统环境：
+#   1. 下载并解压项目内的 uv（独立静态二进制，约 22 MB）到 .acestep-py/uv
+#   2. 用它下载 portable Python 到 .acestep-py/python（独立 CPython 发行版，约 60 MB）
+#   3. uv sync 装依赖（虚拟环境 .venv 的 base_prefix 指向第 2 步那份 Python）
+#   4. 克隆官方仓库到 .acestep-py/ACE-Step-1.5
+#   5. 下载模型到 .acestep-py/ACE-Step-1.5/checkpoints
+#   6. 写好 .acestep-py/ACE-Step-1.5/.env
 #
-# portable Python：uv 下载的独立 CPython 发行版，装在 .acestep-py/python 下，
-# 不需要机器上预装 Python，虚拟环境的 base_prefix 也指向它。
+# 机器上**不需要预装 Python，也不需要预装 uv**：
+#   - uv 是独立可执行文件，放进项目目录后由脚本自己调用
+#   - Python 由 uv 下载成 portable 发行版放在项目目录里
+#   - 全程设置 UV_PYTHON_PREFERENCE=only-managed，uv 不会去用系统 Python
 #
-# 离线安装的依赖、portable Python 与模型可以用 scripts/prefetch-python-backend.sh 预先下载。
+# 离线安装的依赖、portable Python、模型与 uv 可以用
+# scripts/prefetch-python-backend.sh 预先下载。
 
 set -euo pipefail
 
@@ -31,6 +38,8 @@ LM_MODEL="acestep-5Hz-lm-0.6B"
 
 UPDATE_ONLY="false"
 OFFLINE="false"
+UV_DIR="${WORK_DIR}/uv"
+UV_VERSION="0.10.9"
 CACHE_DIR="${WORK_DIR}/uv-cache"
 PYTHON_DIR="${WORK_DIR}/python"
 MODELS_DIR=""
@@ -42,6 +51,8 @@ usage() {
 
   --update                只更新官方仓库代码
   --offline               离线安装：不联网，依赖用本地 uv 缓存，Python 用本地 portable 发行版，模型用本地目录
+  --uv-dir <目录>         项目内 uv 的目录（默认 .acestep-py/uv）
+  --uv-version <版本>     要下载的 uv 版本（默认 0.10.9）
   --cache-dir <目录>      uv 缓存目录（默认 .acestep-py/uv-cache）
   --python-dir <目录>     portable Python 目录（默认 .acestep-py/python）
   --models-dir <目录>     模型目录（离线安装时从这里复制）
@@ -54,6 +65,8 @@ for arg in "$@"; do
   case "$arg" in
     --update) UPDATE_ONLY="true"; shift ;;
     --offline) OFFLINE="true"; shift ;;
+    --uv-dir) UV_DIR="$2"; shift 2 ;;
+    --uv-version) UV_VERSION="$2"; shift 2 ;;
     --cache-dir) CACHE_DIR="$2"; shift 2 ;;
     --python-dir) PYTHON_DIR="$2"; shift 2 ;;
     --models-dir) MODELS_DIR="$2"; shift 2 ;;
@@ -64,6 +77,9 @@ for arg in "$@"; do
 done
 
 export UV_CACHE_DIR="$CACHE_DIR"
+export UV_PYTHON_INSTALL_DIR="$PYTHON_DIR"
+# 只用 uv 托管的 Python：系统里装没装 Python 都不影响
+export UV_PYTHON_PREFERENCE="only-managed"
 
 # git 走 HTTP/2 时经常中途断流（RPC failed / early EOF），
 # 强制 HTTP/1.1 并放宽限速，再重试几次
@@ -119,15 +135,80 @@ find_portable_python() {
   return 1
 }
 
-echo "==> 检查 uv"
-if ! command -v uv >/dev/null 2>&1; then
-  echo "错误：没有找到 uv。安装：https://docs.astral.sh/uv/getting-started/installation/" >&2
-  exit 1
-fi
-uv --version
+# 当前平台对应的 uv 发行包名
+uv_asset_name() {
+  local arch="x86_64"
+  case "$(uname -m)" in
+    arm64|aarch64) arch="aarch64" ;;
+  esac
+  case "$(uname -s)" in
+    Darwin) echo "uv-${arch}-apple-darwin.tar.gz" ;;
+    *) echo "uv-${arch}-unknown-linux-gnu.tar.gz" ;;
+  esac
+}
+
+# 准备项目内的 uv：已有就用，没有就下载解压
+install_project_uv() {
+  local dir="$1" version="$2" target asset url tmp extract_dir uv_file uvx_file
+  target="${dir}/uv"
+  if [[ -x "$target" ]]; then
+    echo "$target"
+    return 0
+  fi
+
+  asset="$(uv_asset_name)"
+  url="https://github.com/astral-sh/uv/releases/download/${version}/${asset}"
+  tmp="$(mktemp -d)"
+  extract_dir="${tmp}/x"
+  mkdir -p "$extract_dir"
+
+  echo "    下载 uv $version（${asset}，约 22 MB）"
+  if ! curl -fsSL --retry 3 -o "${tmp}/uv.tar.gz" "$url"; then
+    rm -rf "$tmp"
+    return 1
+  fi
+  tar -xzf "${tmp}/uv.tar.gz" -C "$extract_dir"
+
+  uv_file="$(find "$extract_dir" -type f -name uv | head -n 1)"
+  if [[ -z "$uv_file" ]]; then
+    rm -rf "$tmp"
+    return 1
+  fi
+  mkdir -p "$dir"
+  cp "$uv_file" "$target"
+  chmod +x "$target"
+  uvx_file="$(find "$extract_dir" -type f -name uvx | head -n 1)"
+  if [[ -n "$uvx_file" ]]; then
+    cp "$uvx_file" "${dir}/uvx"
+    chmod +x "${dir}/uvx"
+  fi
+  rm -rf "$tmp"
+  echo "$target"
+}
 
 # ---------------------------------------------------------------------------
-# 1. portable Python
+# 1. 项目内的 uv（独立可执行文件，不需要任何 Python）
+# ---------------------------------------------------------------------------
+echo "==> 准备项目内的 uv（${UV_DIR}）"
+if [[ -x "${UV_DIR}/uv" ]]; then
+  UV_EXE="${UV_DIR}/uv"
+  echo "    已有：${UV_EXE}"
+else
+  if [[ "$OFFLINE" == "true" ]]; then
+    echo "错误：离线安装需要 --uv-dir 指向已备好的 uv 目录（当前：${UV_DIR}）" >&2
+    echo "      预下载目录里应该有 uv 子目录，把它整个拷过来即可。" >&2
+    exit 1
+  fi
+  UV_EXE="$(install_project_uv "$UV_DIR" "$UV_VERSION")"
+  if [[ -z "$UV_EXE" ]]; then
+    echo "错误：uv 下载失败" >&2
+    exit 1
+  fi
+fi
+"$UV_EXE" --version
+
+# ---------------------------------------------------------------------------
+# 2. portable Python（uv 下载的独立 CPython 发行版）
 # ---------------------------------------------------------------------------
 if ! PORTABLE_PYTHON="$(find_portable_python "$PYTHON_DIR")"; then
   if [[ "$OFFLINE" == "true" ]]; then
@@ -135,16 +216,19 @@ if ! PORTABLE_PYTHON="$(find_portable_python "$PYTHON_DIR")"; then
     echo "      预下载目录里应该有 python 子目录，把它整个拷过来即可。" >&2
     exit 1
   fi
-  echo "==> 安装 portable Python $PYTHON_VERSION 到 $PYTHON_DIR"
+  echo "==> 下载 portable Python $PYTHON_VERSION 到 $PYTHON_DIR"
   mkdir -p "$PYTHON_DIR"
-  uv python install --install-dir "$PYTHON_DIR" "$PYTHON_VERSION"
+  "$UV_EXE" python install --install-dir "$PYTHON_DIR" "$PYTHON_VERSION"
   if ! PORTABLE_PYTHON="$(find_portable_python "$PYTHON_DIR")"; then
-    echo "错误：portable Python 安装后在 $PYTHON_DIR 里找不到解释器" >&2
+    echo "错误：portable Python 下载后在 $PYTHON_DIR 里找不到解释器" >&2
     exit 1
   fi
 fi
 echo "==> portable Python：$PORTABLE_PYTHON"
 
+# ---------------------------------------------------------------------------
+# 3. 克隆官方仓库
+# ---------------------------------------------------------------------------
 if [[ "$UPDATE_ONLY" == "true" ]]; then
   echo "==> 更新官方仓库"
   if [[ ! -d "$REPO_DIR" ]]; then
@@ -196,18 +280,42 @@ EXPECTED="environments = [\"sys_platform == '${PLATFORM_TAG}' and python_version
 if ! grep -qF "$EXPECTED" pyproject.toml; then
   echo "==> 锁定 uv 解析环境（${PLATFORM_TAG} + Python 3.12）"
   python3 - "$EXPECTED" <<'PY' || true
+import re
 import sys
 from pathlib import Path
 
 expected = sys.argv[1]
 path = Path("pyproject.toml")
 text = path.read_text(encoding="utf-8")
-marker = "[tool.uv.sources]"
-addition = expected + "\n\n" + marker
-if "environments = [" not in text:
-    text = text.replace(marker, addition, 1)
-    path.write_text(text, encoding="utf-8")
-    print("已写入 environments")
+
+# 上游的 pyproject 里已有 required-environments，判断时要锚定行首，
+# 否则 required-environments 会被当成 environments 而漏改。
+env_line_pattern = re.compile(r"(?m)^environments = \[.*\]$")
+existing = env_line_pattern.search(text)
+
+if existing is None:
+    # 没有就插到 [tool.uv.sources] 之前（它属于 [tool.uv] 表）。
+    # 只匹配行首的段落标题：上游注释里也提到了 [tool.uv.sources]，
+    # 不锚定行首会把注释改坏，pyproject.toml 直接解析失败。
+    text = re.sub(
+        r"(?m)^\[tool\.uv\.sources\]",
+        lambda m: expected + "\n\n" + m.group(0),
+        text,
+        count=1,
+    )
+else:
+    # 已经有 environments 行（可能是别的平台的），直接换成当前平台的
+    text = env_line_pattern.sub(lambda _m: expected, text, count=1)
+
+# 自检：environments 行与段落标题都只能有一个
+env_count = len(re.findall(r"(?m)^environments = \[", text))
+header_count = len(re.findall(r"(?m)^\[tool\.uv\.sources\]", text))
+if env_count != 1 or header_count != 1:
+    print(f"改写后 pyproject.toml 不合法（environments {env_count} 个，段落 {header_count} 个）", file=sys.stderr)
+    sys.exit(1)
+
+path.write_text(text, encoding="utf-8")
+print("已写入 environments")
 PY
 fi
 
@@ -217,9 +325,9 @@ if [[ "$OFFLINE" == "true" ]]; then
     echo "错误：离线安装需要 --cache-dir 指向已有的 uv 缓存（当前：$CACHE_DIR）" >&2
     exit 1
   fi
-  uv sync --offline --python "$PORTABLE_PYTHON"
+  "$UV_EXE" sync --offline --python "$PORTABLE_PYTHON"
 else
-  uv sync --python "$PORTABLE_PYTHON"
+  "$UV_EXE" sync --python "$PORTABLE_PYTHON"
 fi
 
 if [[ "$SKIP_MODELS" != "true" ]]; then
@@ -234,8 +342,8 @@ if [[ "$SKIP_MODELS" != "true" ]]; then
   else
     echo "==> 下载模型（turbo + $LM_MODEL）"
     mkdir -p "$CHECKPOINT_DIR"
-    uv run acestep-download --dir "$CHECKPOINT_DIR"
-    uv run acestep-download --model "$LM_MODEL" --dir "$CHECKPOINT_DIR"
+    "$UV_EXE" run acestep-download --dir "$CHECKPOINT_DIR"
+    "$UV_EXE" run acestep-download --model "$LM_MODEL" --dir "$CHECKPOINT_DIR"
   fi
 fi
 
@@ -248,14 +356,30 @@ else
   echo "    已从 $ENV_TEMPLATE 生成 .env"
 fi
 
+cd "$ROOT_DIR"
+
+# 平台 .env 里如果写着 PYTHON_COMMAND=uv，改成项目内这份的绝对路径，
+# 这样平台启动时也不会用到系统里装的 uv
+PLATFORM_ENV="${ROOT_DIR}/.env"
+if [[ -f "$PLATFORM_ENV" ]]; then
+  if grep -q '^PYTHON_COMMAND=' "$PLATFORM_ENV"; then
+    tmp_env="$(mktemp)"
+    awk -v cmd="$UV_EXE" '/^PYTHON_COMMAND=/ { print "PYTHON_COMMAND=" cmd; next } { print }' \
+      "$PLATFORM_ENV" > "$tmp_env"
+    mv "$tmp_env" "$PLATFORM_ENV"
+    echo "==> 平台 .env 的 PYTHON_COMMAND 已指向 ${UV_EXE}"
+  fi
+fi
+
 cat <<EOF
 
 准备完成。
 
+  uv               $UV_EXE
   portable Python  $PORTABLE_PYTHON
-  源码目录         $REPO_DIR
-  模型目录         $REPO_DIR/checkpoints
-  配置文件         $REPO_DIR/.env
+  源码目录          $REPO_DIR
+  模型目录          $REPO_DIR/checkpoints
+  配置文件          $REPO_DIR/.env
 
 启动：
   cd $REPO_DIR && uv run acestep-api

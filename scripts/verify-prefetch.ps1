@@ -35,6 +35,7 @@ if ([string]::IsNullOrWhiteSpace($Dir)) { $Dir = Join-Path $rootDir '.acestep-py
 if ([string]::IsNullOrWhiteSpace($Repo)) { $Repo = Join-Path $rootDir '.acestep-py\ACE-Step-1.5' }
 
 $cacheDir = Join-Path $Dir 'uv-cache'
+$uvDir = Join-Path $Dir 'uv'
 $pythonDir = Join-Path $Dir 'python'
 $modelsDir = Join-Path $Dir 'models'
 $failures = New-Object System.Collections.Generic.List[string]
@@ -70,10 +71,22 @@ Write-Host ''
 # 1. 目录结构
 Write-Step '预下载目录存在' (Test-Path $Dir) $Dir
 Write-Step '依赖缓存目录存在' (Test-Path $cacheDir) $cacheDir
+Write-Step 'uv 目录存在' (Test-Path $uvDir) $uvDir
 Write-Step 'Python 目录存在' (Test-Path $pythonDir) $pythonDir
 Write-Step '模型目录存在' (Test-Path $modelsDir) $modelsDir
 
-# 2. portable Python
+# 2. uv（独立可执行文件，目标机器不用预装）
+$uvExe = Join-Path $uvDir 'uv.exe'
+if (-not (Test-Path $uvExe)) { $uvExe = Join-Path $uvDir 'uv' }
+if (Test-Path $uvExe) {
+    $uvVersionText = & $uvExe --version 2>$null
+    $uvOk = $LASTEXITCODE -eq 0
+    Write-Step 'uv 可执行' $uvOk (($uvVersionText | Select-Object -Last 1) -replace '\s+', ' ')
+} else {
+    Write-Step 'uv 可执行' $false '目录里找不到 uv 可执行文件'
+}
+
+# 3. portable Python
 $portablePython = Get-PortablePython -Dir $pythonDir
 if ($portablePython) {
     $version = & $portablePython --version 2>$null
@@ -83,7 +96,7 @@ if ($portablePython) {
     Write-Step 'portable Python 可执行且为 3.12' $false '目录里找不到 cpython-3.12.x 解释器'
 }
 
-# 3. 模型完整性
+# 4. 模型完整性
 if (Test-Path $modelsDir) {
     $expected = @('acestep-v15-turbo', 'acestep-5Hz-lm-0.6B', 'vae', 'Qwen3-Embedding-0.6B')
     foreach ($name in $expected) {
@@ -102,7 +115,7 @@ if (Test-Path $modelsDir) {
     }
 }
 
-# 4 + 5. 依赖：干净房间的离线安装 + 真的能 import
+# 5 + 6. 依赖：干净房间的离线安装 + 真的能 import
 # 用临时目录做一次「从零离线安装」，既验证缓存齐全，又不会动到已经装好的 venv。
 if (-not (Test-Path (Join-Path $Repo '.git'))) {
     Write-Step '推理服务源码目录存在' $false $Repo

@@ -38,16 +38,25 @@ if (-not (Test-Path $envFile)) {
     }
 }
 
-# uv 可能不在 PATH 里，这里用绝对路径
-$uv = (Get-Command uv -ErrorAction SilentlyContinue | Select-Object -First 1)
+# uv 优先用项目内那份（环境准备时下载的），系统里没装 uv 也能用
+$uv = $null
+foreach ($candidate in @((Join-Path $root '.acestep-py\uv\uv.exe'), (Join-Path $root '.acestep-py\uv\uv'))) {
+    if (Test-Path $candidate) { $uv = $candidate; break }
+}
 if (-not $uv) {
-    Write-Host '没有找到 uv。安装：https://docs.astral.sh/uv/getting-started/installation/' -ForegroundColor Red
+    $resolved = (Get-Command uv -ErrorAction SilentlyContinue | Select-Object -First 1)
+    if ($resolved) { $uv = $resolved.Source }
+}
+if (-not $uv) {
+    Write-Host '没有找到 uv。请先运行：powershell -ExecutionPolicy ByPass -File scripts\setup-python-backend.ps1' -ForegroundColor Red
     exit 1
 }
 
-# uv 的缓存也放在项目目录，避免占用系统盘
+# uv 的缓存与 Python 都指向项目目录，不碰系统环境
 $env:UV_CACHE_DIR = Join-Path $root '.acestep-py/uv-cache'
+$env:UV_PYTHON_INSTALL_DIR = Join-Path $root '.acestep-py/python'
+$env:UV_PYTHON_PREFERENCE = 'only-managed'
 
 Set-Location $repo
-Write-Host '启动 acestep-api（默认 http://127.0.0.1:8001，Ctrl+C 停止）…' -ForegroundColor Green
-& $uv.Source run acestep-api
+Write-Host "启动 acestep-api（默认 http://127.0.0.1:8001，Ctrl+C 停止）… 用 uv：$uv" -ForegroundColor Green
+& $uv run acestep-api
