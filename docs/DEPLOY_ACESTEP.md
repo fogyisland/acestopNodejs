@@ -108,6 +108,24 @@ powershell -ExecutionPolicy ByPass -File scripts\setup-python-backend.ps1 `
 
 Linux / macOS 用同名脚本的 `.sh` 版本，参数一致（`--offline`、`--cache-dir`、`--models-dir`）。
 
+下载完可以校验一遍，确认东西真的齐、真的能用：
+
+```powershell
+powershell -ExecutionPolicy ByPass -File scripts\verify-prefetch.ps1 -Dir D:\prefetch
+```
+
+校验内容：
+
+1. 目录结构（依赖缓存、模型目录）
+2. 每个模型的配置文件与权重文件是否齐全、体积是否合理
+3. **用本地缓存做一次离线安装**（`uv sync --offline`）—— 缓存缺包这里就会暴露
+4. **依赖真的能跑**：在虚拟环境里 `import torch / transformers` 并打印 CUDA 可用性
+5. 加 `-StartService` 还会真启动一次推理服务，检查 `/health` 是否通过
+
+```bash
+./scripts/verify-prefetch.sh --dir /data/prefetch --start-service
+```
+
 ## 3. 按显存选择模型
 
 摘自官方 README 的建议，平台会自动适配：

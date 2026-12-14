@@ -195,6 +195,8 @@ Acestep15/
 ├── scripts/setup-python-backend.sh   准备本地 Python 推理环境（Linux / macOS）
 ├── scripts/prefetch-python-backend.ps1  预下载依赖与模型（Windows）
 ├── scripts/prefetch-python-backend.sh   预下载依赖与模型（Linux / macOS）
+├── scripts/verify-prefetch.ps1     校验预下载的环境是否完整可用
+├── scripts/verify-prefetch.sh      同上（Linux / macOS）
 ├── scripts/start-python-backend.ps1  启动本地 Python 推理服务
 ├── scripts/write-env.mjs       按参数生成 .env（端口等配置的唯一来源）
 ├── scripts/package-release.mjs 打一键安装包
