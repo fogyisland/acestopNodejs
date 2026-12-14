@@ -191,9 +191,12 @@ Acestep15/
 ├── scripts/check-upstream.mjs  推理服务连通性检查
 ├── scripts/install.ps1         Windows 一键安装 / 启动脚本
 ├── scripts/install.sh          Linux / macOS 一键安装 / 启动脚本
+├── scripts/setup-python-backend.ps1  准备本地 Python 推理环境（Windows）
+├── scripts/setup-python-backend.sh   准备本地 Python 推理环境（Linux / macOS）
 ├── scripts/start-python-backend.ps1  启动本地 Python 推理服务
 ├── scripts/write-env.mjs       按参数生成 .env（端口等配置的唯一来源）
 ├── scripts/package-release.mjs 打一键安装包
+├── config/                    各服务的配置模板
 ├── docs/DEPLOY.md              部署指南（安装包、端口、后台运行、升级回滚）
 ├── docs/DEPLOY_ACESTEP.md      Python 推理服务部署指南
 ├── docs/DEPLOY_ACESTEP_CPP.md  C++ 推理后端部署指南

@@ -43,31 +43,38 @@ uv run acestep-api
 
 ### 方式 C：装在平台目录里（本仓库的实际做法）
 
-为了不污染系统环境，本仓库把推理服务装在 `.acestep-py/` 下（已 gitignore）：
+为了不污染系统环境，本仓库把推理服务装在 `.acestep-py/` 下（已 gitignore）。
+一条命令搞定克隆、装依赖、下模型、写配置：
+
+```powershell
+# Windows
+powershell -ExecutionPolicy ByPass -File scripts\setup-python-backend.ps1
+```
 
 ```bash
-# 1. 克隆到目录里
-mkdir -p .acestep-py
-git clone --depth 1 https://github.com/ACE-Step/ACE-Step-1.5.git .acestep-py/ACE-Step-1.5
-cd .acestep-py/ACE-Step-1.5
+# Linux / macOS
+./scripts/setup-python-backend.sh
+```
 
-# 2. Windows + Python 3.12：把 uv 的解析环境锁到本机，避免为 3.11 分支去拉
-#    Linux/macOS 的 flash-attn 预编译 wheel（那个地址在 Windows 上拉不通）
-#    在 pyproject.toml 的 [tool.uv] 里加一行：
-#      environments = ["sys_platform == 'win32' and python_version == '3.12'"]
+脚本做四件事：
 
-# 3. 装依赖（.venv 就在 .acestep-py/ACE-Step-1.5/.venv）
-uv sync --python 3.12
+1. 克隆官方仓库到 `.acestep-py/ACE-Step-1.5`
+2. `uv sync --python 3.12` 装依赖（`.venv` 就在仓库目录里；Windows 上会把 uv 的解析环境锁到本机，避免为 3.11 分支去拉 Linux/macOS 的 flash-attn 预编译 wheel）
+3. `acestep-download` 下载 turbo 与 0.6B 语言模型到 `checkpoints/`
+4. 把 `config/acestep-api.env.example` 复制成 `.acestep-py/ACE-Step-1.5/.env`
 
-# 4. 复制配置并按需修改
-copy ..\..\.acestep-py\acestep-api.env .env
+装好后启动服务：
 
-# 5. 启动（首次运行会自动下载模型）
-uv run acestep-api
+```powershell
+powershell -ExecutionPolicy ByPass -File scripts\start-python-backend.ps1
+# 或：cd .acestep-py/ACE-Step-1.5 && uv run acestep-api
 ```
 
 本机实测：8GB 显存的笔记本用 `acestep-v15-turbo` + `acestep-5Hz-lm-0.6B`（`ACESTEP_LM_BACKEND=pt`）。
 `pt` 后端不需要 flash-attn，也就不需要那套只在 Linux/macOS 有预编译 wheel 的依赖。
+
+> 仓库里只放**配置模板与脚本**（`config/`、`scripts/`），不放大文件：
+> 虚拟环境约 6 GB、模型约 11 GB、uv 缓存约 8 GB，都由上面的脚本按需下载。
 
 ## 3. 按显存选择模型
 

@@ -108,6 +108,18 @@ function createCppBackend(config: AppConfig, store: TaskStore, logger: Logger): 
   });
 }
 
+/** 推理服务是否已经在运行且健康 */
+async function isInferenceServiceHealthy(baseUrl: string): Promise<boolean> {
+  try {
+    const response = await fetch(`${baseUrl.replace(/\/+$/, '')}/health`, {
+      signal: AbortSignal.timeout(2_000),
+    });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
 /** 按配置创建 Python 后端：调用官方 acestep-api，可选由平台托管进程 */
 export async function createPythonBackend(
   config: AppConfig,
@@ -124,6 +136,16 @@ export async function createPythonBackend(
   });
 
   if (!managed.managed) {
+    return new PythonBackend({ client, store, logger, manager: null });
+  }
+
+  // 已经有健康的推理服务在跑就直接复用，不再拉起第二个：
+  // 多开平台实例时避免重复起服务、重复占显存。
+  if (await isInferenceServiceHealthy(config.acestep.baseUrl)) {
+    logger.info(
+      { baseUrl: config.acestep.baseUrl },
+      '检测到已在运行的推理服务，直接复用（不由本平台托管）',
+    );
     return new PythonBackend({ client, store, logger, manager: null });
   }
 

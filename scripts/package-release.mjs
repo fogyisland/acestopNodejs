@@ -18,7 +18,7 @@ const rootDir = resolve(scriptDir, '..');
 const outputDir = join(rootDir, 'release');
 
 /** 需要打包的目录与文件 */
-const INCLUDE_DIRS = ['server', 'web', 'scripts', 'docs', 'patches'];
+const INCLUDE_DIRS = ['server', 'web', 'scripts', 'docs', 'patches', 'config'];
 const INCLUDE_FILES = [
   'package.json',
   'package-lock.json',
