@@ -362,7 +362,11 @@ C++ 后端其余参数（码率、VAE 分块、附加启动参数等）见 `.env
 | `npm run verify` | **= lint + typecheck + test，发布前必须全绿** |
 | `npm run check:upstream` | 打印推理服务与模型的加载状态 |
 
-打包或部署前必须在本地跑完 `npm run verify`，任一步失败都不允许发布。当前测试规模：网关 123 项、前端 23 项。
+打包或部署前必须在本地跑完 `npm run verify`，任一步失败都不允许发布。当前测试规模：网关 132 项、前端 23 项。
+
+仓库还带了一条 GitHub Actions（`.github/workflows/ci.yml`）：每次推送和 PR 都会在
+Ubuntu / Windows × Node 22 / 24 上跑 `npm ci` → `npm run verify` → `npm run build`，
+并检查 `patches/` 里的上游补丁仍是合法 Python、且能干净应用到官方仓库。
 
 ## 本机实测结论
 
@@ -372,6 +376,11 @@ C++ 后端其余参数（码率、VAE 分块、附加启动参数等）见 `.env
 - DiT 用 Q4_K_M，`CPP_MAX_BATCH=1`；20 秒歌曲从提交到完成约 15 秒，输出 128 kbps MP3，播放、拖动、下载都正常。
 - **8 GB 显存不要加载语言模型**：语言模型权重加 KV 缓存约占 2.5 GB，和合成管线一起加载会耗尽显存，VAE 解码极慢甚至崩溃（`ErrorOutOfDeviceMemory`）。
 - 所以本机走「纯 DiT 模式」：写词与润色交给云端大模型或规则整理。
+
+## 许可
+
+MIT，见 [LICENSE](LICENSE)。本项目是 ACE-Step 1.5 的第三方 Node.js 平台，
+与官方 [ACE-Step](https://github.com/ACE-Step/ACE-Step-1.5)（同为 MIT）没有隶属关系。
 
 ## 与官方 Gradio 界面的差异
 

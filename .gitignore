@@ -4,6 +4,8 @@ coverage/
 data/
 .acestep-cpp/
 .acestep-py/
+__pycache__/
+*.pyc
 .test-tmp-*/
 .env
 .env.local

@@ -1,4 +1,4 @@
-﻿diff --git a/acestep/api/route_setup.py b/acestep/api/route_setup.py
+diff --git a/acestep/api/route_setup.py b/acestep/api/route_setup.py
 index 74fa874..e9faa91 100644
 --- a/acestep/api/route_setup.py
 +++ b/acestep/api/route_setup.py
