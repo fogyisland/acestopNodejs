@@ -280,10 +280,12 @@ powershell -ExecutionPolicy ByPass -File scripts\install.ps1 -Port 3001 -Backend
 ./scripts/install.sh --port 3001 --backend python --python-port 8001 --setup-backend
 ```
 
-这一条命令把整条链路走完：装平台依赖 → 装 **portable Python**（机器上不用预装 Python）
-→ 装推理依赖（8 GB）→ 下模型（11 GB）→ 启动平台并托管拉起 `acestep-api`。
+这一条命令把整条链路走完：装平台依赖 → 下载项目内的 **uv** → 下载 **portable Python** →
+装推理依赖（8 GB）→ 下模型（11 GB）→ 启动平台并托管拉起 `acestep-api`。
 装完直接访问 `http://127.0.0.1:3001` 就能用。
-**不需要装 CUDA Toolkit**，只要有 NVIDIA 驱动即可。
+
+**机器上不需要预装 Python，不需要预装 uv，也不需要装 CUDA Toolkit** ——
+整套 Python 环境都在 `.acestep-py/` 里，只要 NVIDIA 驱动就行。
 
 **可选：接云端大模型写词**（显存不够加载语言模型时很有用）
 

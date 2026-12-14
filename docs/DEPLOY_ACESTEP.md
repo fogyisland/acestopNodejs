@@ -89,13 +89,17 @@ powershell -ExecutionPolicy ByPass -File scripts\setup-python-backend.ps1
 ./scripts/setup-python-backend.sh
 ```
 
-脚本做五件事：
+脚本做六件事，**全部在项目目录内完成，机器上不需要预装 Python，也不需要预装 uv**：
 
-1. 克隆官方仓库到 `.acestep-py/ACE-Step-1.5`
-2. 装 **portable Python** 到 `.acestep-py/python`（uv 下载的独立 CPython 3.12 发行版，约 60 MB，机器上不需要预装 Python）
-3. `uv sync --python <portable python>` 装依赖（`.venv` 就在仓库目录里，它的 `base_prefix` 指向第 2 步那份 Python —— 整套 Python 栈都在项目目录内；Windows 上还会把 uv 的解析环境锁到本机，避免为 3.11 分支去拉 Linux/macOS 的 flash-attn 预编译 wheel）
-4. `acestep-download` 下载 turbo 与 0.6B 语言模型到 `checkpoints/`
-5. 把 `config/acestep-api.env.example` 复制成 `.acestep-py/ACE-Step-1.5/.env`
+1. 下载并解压**独立的 uv 可执行文件**到 `.acestep-py/uv`（约 22 MB，它是个静态二进制，跟 Python 无关）
+2. 用它下载 **portable Python** 到 `.acestep-py/python`（独立 CPython 3.12 发行版，约 60 MB）
+3. 克隆官方仓库到 `.acestep-py/ACE-Step-1.5`
+4. `uv sync --frozen --python <portable python>` 装依赖（`.venv` 的 `base_prefix` 指向第 2 步那份 Python —— 整套 Python 栈都在项目目录内）
+5. `acestep-download` 下载 turbo 与 0.6B 语言模型到 `checkpoints/`
+6. 把 `config/acestep-api.env.example` 复制成 `.acestep-py/ACE-Step-1.5/.env`
+
+全程设置 `UV_PYTHON_PREFERENCE=only-managed`，**uv 不会去用系统里的 Python**；
+平台托管启动时也带上同样的环境变量，`.env` 里的 `PYTHON_COMMAND` 指向项目内那份 uv。
 
 装好后启动服务：
 
@@ -114,6 +118,8 @@ powershell -ExecutionPolicy ByPass -File scripts\start-python-backend.ps1
 
 ```
 .acestep-py/
+├── uv/                            uv 独立可执行文件（脚本自己下的，不依赖系统）
+│   └── uv.exe
 ├── python/                       portable Python（uv 装的独立 CPython 3.12）
 │   └── cpython-3.12.13-windows-x86_64-none/
 ├── uv-cache/                     依赖的 wheel 缓存
@@ -125,6 +131,39 @@ powershell -ExecutionPolicy ByPass -File scripts\start-python-backend.ps1
 
 > 虚拟环境记录了 portable Python 的**绝对路径**，安装后不要再移动项目目录；
 > 要换位置就换个新目录重新跑一次 setup 脚本。
+
+#### 为什么不改上游的 pyproject.toml
+
+上游的 `uv.lock` 只给 **Python 3.11** 钉了 flash-attn：
+
+```toml
+resolution-markers = ["python_full_version < '3.12' and ... sys_platform == 'win32'"]
+source = { url = ".../flash_attn-2.8.2+cu128...-cp311-cp311-win_amd64.whl" }
+```
+
+Python 3.12 根本不需要它。但只要动一下 `pyproject.toml`，锁文件就失效，uv 会**重新解析**，
+重新解析就得去 GitHub 把那个 240 MB 的 cp311 wheel 拉下来才能读到它的元数据 ——
+网络不畅时这一步能卡一小时。
+
+所以脚本**不改上游的 pyproject.toml**，改用 `uv sync --frozen` 直接按上游锁文件安装：
+
+```bash
+uv sync --frozen --python .acestep-py/python/cpython-3.12.13-*/python.exe
+```
+
+实测 0 秒解析、127 个包、不含 flash-attn。
+
+#### Windows 上装依赖前要先停平台
+
+Windows 会锁住正在运行的 `.exe`（`acestep-api.exe`），uv 换不了文件会报
+`另一个程序正在使用此文件`。装依赖或更新之前先停掉平台和推理服务：
+
+```powershell
+# 停平台（会一起带走托管的推理服务）
+Get-NetTCPConnection -LocalPort 3001 -State Listen | ForEach-Object {
+  taskkill /PID $_.OwningProcess /T /F
+}
+```
 
 ### 3.1.1 预下载与离线安装
 
@@ -143,6 +182,7 @@ powershell -ExecutionPolicy ByPass -File scripts\prefetch-python-backend.ps1 -Pa
 
 ```
 .acestep-py/prefetch/
+├── uv/          uv 独立可执行文件（约 22 MB）
 ├── python/       portable Python 发行版（约 60 MB）
 ├── uv-cache/     所有 Python 依赖的 wheel 缓存（约 8 GB）
 └── models/       模型文件（约 11 GB）
