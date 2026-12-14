@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
-import type { TaskFiles } from './api/client';
-import type { TaskView } from './api/types';
+import { api, type TaskFiles } from './api/client';
+import type { InferenceBackendKind, TaskView } from './api/types';
 import { CloudSettingsDialog } from './components/CloudSettingsDialog';
 import { CreatePanel } from './components/CreatePanel';
 import { ServicePanel } from './components/ServicePanel';
@@ -43,6 +43,11 @@ export function App() {
     },
     [showNotice],
   );
+
+  const handleSwitchBackend = useCallback(async (backend: InferenceBackendKind): Promise<void> => {
+    await api.switchBackend(backend);
+    await platform.refresh();
+  }, [platform]);
 
   return (
     <div className="min-h-dvh bg-ink text-silk">
@@ -105,6 +110,7 @@ export function App() {
         isLoading={platform.isLoading}
         onRefresh={platform.refresh}
         onSwitchModel={platform.switchModel}
+        onSwitchBackend={handleSwitchBackend}
       />
 
       <TrainingPanel

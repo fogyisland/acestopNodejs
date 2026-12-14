@@ -5,10 +5,12 @@ import express, { type Express, type RequestHandler } from 'express';
 import type { Logger } from 'pino';
 import { pinoHttp } from 'pino-http';
 import type { InferenceBackend } from './backends/types.js';
+import type { SwitchableBackend } from './backends/switchableBackend.js';
 import type { AppConfig } from './config.js';
 import { CloudLlmProvider } from './llm/cloudLlmProvider.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import { createApiRouter } from './routes/index.js';
+import { createBackendsRouter } from './routes/backends.js';
 import { createSettingsRouter } from './routes/settings.js';
 import { CloudSettingsStore } from './services/cloudSettings.js';
 import { LyricsService } from './services/lyricsService.js';
@@ -18,6 +20,8 @@ export interface AppDependencies {
   config: AppConfig;
   logger: Logger;
   backend: InferenceBackend;
+  /** 可切换后端时提供，界面上才能切换推理后端 */
+  switchable?: SwitchableBackend;
   store: TaskStore;
   /** 云端模型设置存储；不传时只用环境变量里的配置 */
   cloudSettings?: CloudSettingsStore;
@@ -111,6 +115,12 @@ export function createApp(dependencies: AppDependencies): Express {
     '/api/settings',
     createSettingsRouter({ store: cloudSettings, logger }),
   );
+  if (dependencies.switchable !== undefined) {
+    app.use(
+      '/api/backends',
+      createBackendsRouter({ backend, switchable: dependencies.switchable, store }),
+    );
+  }
   app.use(
     '/api',
     createApiRouter({

@@ -73,6 +73,17 @@ const envSchema = z
     ),
     CPP_QUEUE_MAXSIZE: z.preprocess(emptyToUndefined, z.coerce.number().int().min(1).max(100).default(8)),
 
+    // Python 推理服务的进程托管：开启后平台自己拉起 acestep-api，
+    // 切换到 C++ 后端时会把进程停掉，避免两个后端同时占用显存。
+    PYTHON_MANAGED: optionalBoolean(false),
+    PYTHON_COMMAND: z.preprocess(emptyToUndefined, z.string().min(1).default('uv')),
+    PYTHON_ARGS: z.preprocess(emptyToUndefined, z.string().default('run acestep-api')),
+    PYTHON_WORKDIR: z.preprocess(emptyToUndefined, z.string().min(1).default('.acestep-py/ACE-Step-1.5')),
+    PYTHON_READY_TIMEOUT_MS: z.preprocess(
+      emptyToUndefined,
+      z.coerce.number().int().min(1000).max(3_600_000).default(600_000),
+    ),
+
     // 云端大模型（OpenAI 兼容接口），用于歌词扩展
     CLOUD_LLM_BASE_URL: z.preprocess(emptyToUndefined, z.string().min(1).default('https://api.openai.com/v1')),
     CLOUD_LLM_API_KEY: z.string().default(''),
@@ -146,6 +157,16 @@ export interface CloudLlmConfig {
   timeoutMs: number;
 }
 
+/** Python 推理服务的进程托管配置 */
+export interface PythonManagedConfig {
+  /** 是否由平台拉起 / 停止 acestep-api */
+  managed: boolean;
+  command: string;
+  args: string[];
+  workDir: string;
+  readyTimeoutMs: number;
+}
+
 export interface AppConfig {
   nodeEnv: NodeEnvironment;
   host: string;
@@ -153,6 +174,7 @@ export interface AppConfig {
   acestep: AceStepConnectionConfig;
   inference: { backend: InferenceBackendKind };
   cpp: CppBackendConfig;
+  pythonManaged: PythonManagedConfig;
   cloud: CloudLlmConfig;
   dataDir: string;
   historyLimit: number;
@@ -215,6 +237,13 @@ export function loadConfig(environment: NodeJS.ProcessEnv = process.env): AppCon
       startupTimeoutMs: env.CPP_STARTUP_TIMEOUT_MS,
       requestTimeoutMs: env.CPP_REQUEST_TIMEOUT_MS,
       queueMaxSize: env.CPP_QUEUE_MAXSIZE,
+    },
+    pythonManaged: {
+      managed: env.PYTHON_MANAGED,
+      command: env.PYTHON_COMMAND,
+      args: env.PYTHON_ARGS.split(/\s+/).filter((argument) => argument.length > 0),
+      workDir: resolveFromRoot(env.PYTHON_WORKDIR),
+      readyTimeoutMs: env.PYTHON_READY_TIMEOUT_MS,
     },
     cloud: {
       baseUrl: env.CLOUD_LLM_BASE_URL,

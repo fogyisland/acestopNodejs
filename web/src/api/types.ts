@@ -300,3 +300,17 @@ export interface CloudConnectionTest {
   model: string;
   reply: string;
 }
+
+/** 推理后端切换 */
+export interface BackendSwitchView {
+  current: InferenceBackendKind;
+  changed: boolean;
+  health: UpstreamHealth;
+}
+
+export interface BackendInfo {
+  current: InferenceBackendKind;
+  health: UpstreamHealth;
+  /** 还有任务在生成，切换会被拒绝 */
+  busy: boolean;
+}

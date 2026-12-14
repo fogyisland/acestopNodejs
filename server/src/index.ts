@@ -1,7 +1,8 @@
 import { join } from 'node:path';
 import type { Server } from 'node:http';
 import { createApp } from './app.js';
-import { createBackend } from './backends/index.js';
+import { createBackend, createBackendFactories } from './backends/index.js';
+import { SwitchableBackend } from './backends/switchableBackend.js';
 import { loadConfig } from './config.js';
 import { createLogger } from './logger.js';
 import { CloudSettingsStore } from './services/cloudSettings.js';
@@ -38,7 +39,14 @@ async function main(): Promise<void> {
   const backend = createBackend({ config, store, logger });
   await backend.start();
 
-  const app = createApp({ config, logger, backend, store, cloudSettings });
+  // 可切换后端：界面可以在 python 与 cpp 之间切换，切换时只保留一个后端占用显存
+  const switchable = new SwitchableBackend({
+    initial: backend,
+    factories: createBackendFactories(config, store, logger),
+    logger,
+  });
+
+  const app = createApp({ config, logger, backend: switchable, switchable, store, cloudSettings });
   const server: Server = app.listen(config.port, config.host, () => {
     logger.info(
       { host: config.host, port: config.port, backend: config.inference.backend, nodeEnv: config.nodeEnv },

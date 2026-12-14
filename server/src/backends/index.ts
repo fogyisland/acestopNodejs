@@ -8,6 +8,7 @@ import { CppBackend } from './cpp/cppBackend.js';
 import { CppServerClient } from './cpp/cppServerClient.js';
 import { CppServerManager, type CppServerCommand } from './cpp/cppServerManager.js';
 import { PythonBackend } from './pythonBackend.js';
+import { PythonServiceManager } from './pythonServiceManager.js';
 import type { InferenceBackend } from './types.js';
 
 const CPP_HEALTH_TIMEOUT_MS = 5_000;
@@ -106,12 +107,8 @@ function createCppBackend(config: AppConfig, store: TaskStore, logger: Logger): 
   });
 }
 
-/** 按配置创建推理后端：python 调用官方 acestep-api，cpp 由 Node 拉起并管理 ace-server */
-export function createBackend({ config, store, logger }: BackendDependencies): InferenceBackend {
-  if (config.inference.backend === 'cpp') {
-    return createCppBackend(config, store, logger);
-  }
-
+/** 按配置创建 Python 后端：调用官方 acestep-api，可选由平台托管进程 */
+export function createPythonBackend(config: AppConfig, store: TaskStore, logger: Logger): PythonBackend {
   const client = new AceStepClient({
     baseUrl: config.acestep.baseUrl,
     apiKey: config.acestep.apiKey,
@@ -119,5 +116,45 @@ export function createBackend({ config, store, logger }: BackendDependencies): I
     audioTimeoutMs: config.acestep.audioTimeoutMs,
     logger,
   });
-  return new PythonBackend({ client, store, logger });
+
+  const managed = config.pythonManaged;
+  const manager = managed.managed
+    ? new PythonServiceManager({
+        command: managed.command,
+        args: managed.args,
+        cwd: managed.workDir,
+        waitForHealth: async () => {
+          try {
+            await client.health({ timeoutMs: 2_000 });
+            return true;
+          } catch {
+            return false;
+          }
+        },
+        readyTimeoutMs: managed.readyTimeoutMs,
+        logger,
+      })
+    : null;
+
+  return new PythonBackend({ client, store, logger, manager });
+}
+
+/** 两种后端的工厂，切换后端时按需重新创建 */
+export function createBackendFactories(
+  config: AppConfig,
+  store: TaskStore,
+  logger: Logger,
+): Record<'python' | 'cpp', () => InferenceBackend> {
+  return {
+    python: () => createPythonBackend(config, store, logger),
+    cpp: () => createCppBackend(config, store, logger),
+  };
+}
+
+/** 按配置创建推理后端：python 调用官方 acestep-api，cpp 由 Node 拉起并管理 ace-server */
+export function createBackend({ config, store, logger }: BackendDependencies): InferenceBackend {
+  if (config.inference.backend === 'cpp') {
+    return createCppBackend(config, store, logger);
+  }
+  return createPythonBackend(config, store, logger);
 }

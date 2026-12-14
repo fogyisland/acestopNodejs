@@ -1,10 +1,15 @@
 import { X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { toErrorMessage } from '../api/client';
-import type { ModelsResponse, PlatformHealth, StatsResponse } from '../api/types';
+import type { InferenceBackendKind, ModelsResponse, PlatformHealth, StatsResponse } from '../api/types';
 import { formatSeconds } from '../lib/format';
 import { LoraSection } from './LoraSection';
 import { Button, SectionLabel, StatusDot } from './ui/controls';
+
+const BACKEND_LABELS: Record<InferenceBackendKind, string> = {
+  python: 'Python（官方 acestep-api）',
+  cpp: 'C++（ace-server）',
+};
 
 interface ServicePanelProps {
   isOpen: boolean;
@@ -16,6 +21,8 @@ interface ServicePanelProps {
   isLoading: boolean;
   onRefresh: () => Promise<void>;
   onSwitchModel: (modelName: string) => Promise<unknown>;
+  /** 切换推理后端（python / cpp），完成后回调刷新状态 */
+  onSwitchBackend: (backend: InferenceBackendKind) => Promise<void>;
 }
 
 function Readout({ label, value }: { label: string; value: string }) {
@@ -38,6 +45,7 @@ export function ServicePanel({
   isLoading,
   onRefresh,
   onSwitchModel,
+  onSwitchBackend,
 }: ServicePanelProps) {
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   // onClose 每次渲染都是新函数，用 ref 兜住，避免 effect 反复触发
@@ -47,6 +55,7 @@ export function ServicePanel({
   const [switchingModel, setSwitchingModel] = useState<string | null>(null);
   const [switchError, setSwitchError] = useState<string | null>(null);
   const [switchMessage, setSwitchMessage] = useState<string | null>(null);
+  const [switchingBackend, setSwitchingBackend] = useState<InferenceBackendKind | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -79,6 +88,22 @@ export function ServicePanel({
   if (!isOpen) return null;
 
   const upstream = health?.upstream;
+  const currentBackend: InferenceBackendKind = upstream?.backend ?? 'python';
+  const otherBackend: InferenceBackendKind = currentBackend === 'python' ? 'cpp' : 'python';
+
+  const handleSwitchBackend = async (): Promise<void> => {
+    setSwitchingBackend(otherBackend);
+    setSwitchError(null);
+    setSwitchMessage(null);
+    try {
+      await onSwitchBackend(otherBackend);
+      setSwitchMessage(`已切换到 ${BACKEND_LABELS[otherBackend]}`);
+    } catch (caught) {
+      setSwitchError(toErrorMessage(caught));
+    } finally {
+      setSwitchingBackend(null);
+    }
+  };
 
   return (
     <div className="fixed inset-0 z-30 flex justify-end bg-ink/70" onClick={onClose}>
@@ -266,6 +291,42 @@ export function ServicePanel({
               {switchError}
             </p>
           )}
+        </section>
+
+        <section className="mt-6 grid gap-3">
+          <SectionLabel>推理后端</SectionLabel>
+          <div className="border border-line bg-ink px-3 py-2">
+            <p className="flex items-center gap-2 text-xs text-silk">
+              <StatusDot tone={upstream?.reachable === true ? 'ok' : 'error'} />
+              当前：{BACKEND_LABELS[currentBackend]}
+            </p>
+            <p className="mt-1.5 text-[11px] leading-4 text-dim">
+              切换会先停掉当前推理进程再加载另一个，显存只会被一个后端占用，通常需要 10–60 秒。
+              生成中的任务不会被中断，请等任务结束再切。
+            </p>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <Button
+                variant="secondary"
+                className="px-2 py-1 text-xs"
+                disabled={switchingBackend !== null}
+                onClick={() => void handleSwitchBackend()}
+              >
+                {switchingBackend !== null
+                  ? '切换中…'
+                  : `切换到 ${BACKEND_LABELS[otherBackend].split('（')[0]}`}
+              </Button>
+            </div>
+            {switchMessage !== null && (
+              <p role="status" className="mt-2 text-[11px] text-signal">
+                {switchMessage}
+              </p>
+            )}
+            {switchError !== null && (
+              <p role="alert" className="mt-2 text-[11px] text-rec">
+                {switchError}
+              </p>
+            )}
+          </div>
         </section>
 
         <LoraSection backendKind={upstream?.backend ?? 'python'} />

@@ -60,6 +60,17 @@
 - 模型清单与在线切换（Python 后端支持）、随机示例
 - **LoRA 运行时适配器**：加载 / 卸载 / 启用停用 / 强度调整 / 状态查看
 
+### 推理后端切换
+
+服务面板里可以随时在 **Python（官方 acestep-api）** 和 **C++（ace-server）** 之间切换：
+
+- 切换时先停掉当前推理进程，再拉起另一个，**显存只会被一个后端占用**
+- 本机实测：Python → C++ 约 7 秒，C++ → Python 约 28 秒（含语言模型加载）
+- 有任务在生成时会拒绝切换，等任务结束再切
+- 新后端起不来时会自动恢复原来的后端，不会让平台失去推理能力
+- 要让切换真正释放显存，需要让平台托管 Python 服务：`.env` 里设 `PYTHON_MANAGED=true`（见 `.env.example`）
+- 切换后历史音频照常播放：C++ 后端生成的音频存在本机，Python 后端生成的音频在推理服务上，代理会分别处理
+
 ### 设置页：云端模型
 
 顶栏「设置」打开配置界面，填一个 OpenAI 兼容模型的 **接口地址 / API Key / 模型名**，
@@ -285,6 +296,8 @@ CLOUD_LLM_MODEL=deepseek-chat
 | PUT | `/api/settings/cloud` | 保存云端模型设置（界面上的「设置」页调用） |
 | DELETE | `/api/settings/cloud` | 清除界面保存的配置，回到环境变量 |
 | POST | `/api/settings/cloud/test` | 用当前配置做一次连通性测试 |
+| GET | `/api/backends` | 当前推理后端与健康状态 |
+| POST | `/api/backends/switch` | 切换推理后端（`backend`: `python` / `cpp`） |
 
 创建任务的参数沿用推理服务的 snake_case 命名（如 `prompt`、`lyrics`、`audio_duration`、`task_type`），完整列表见 `server/src/schemas/taskSchemas.ts`。
 

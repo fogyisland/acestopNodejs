@@ -178,6 +178,32 @@ CLOUD_LLM_MODEL=deepseek-chat
 
 平台端口和推理端口可以完全分开；`--python-port` 会同时把平台侧的 `ACESTEP_BASE_URL` 指向 `http://127.0.0.1:<该端口>`。
 
+### 切换推理后端
+
+服务面板里可以随时切换 Python / C++ 后端。切换会先停掉当前推理进程再拉起另一个，
+**显存只会被一个后端占用** —— 这在 8 GB 这类小显存机器上很关键。
+
+要让切换真正释放显存，需要让平台托管 Python 服务（否则平台停不掉外部启动的服务）：
+
+```ini
+# .env
+PYTHON_MANAGED=true
+PYTHON_COMMAND=uv
+PYTHON_ARGS=run acestep-api
+PYTHON_WORKDIR=.acestep-py/ACE-Step-1.5
+```
+
+开启后：平台启动时会把 `acestep-api` 拉起来；切到 C++ 时把它停掉（连带它拉起的 python 子进程），
+切回 Python 时再拉起来。
+
+切换时的注意事项：
+
+- 有任务在生成时会拒绝切换，等任务结束再切
+- 新后端起不来时平台会自动恢复原后端
+- 切换一次大约 10–60 秒，取决于模型加载时间
+- 两种后端生成的音频存放位置不同（Python 在推理服务上，C++ 在本机 `data/audio/`），
+  平台会分别处理，历史音频照常播放
+
 ---
 
 ## 6. 后台运行

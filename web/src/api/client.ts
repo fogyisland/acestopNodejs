@@ -1,11 +1,14 @@
 import type {
   ApiErrorBody,
   AudioAnalysisResponse,
+  BackendInfo,
+  BackendSwitchView,
   CloudConnectionTest,
   CloudSettingsInput,
   CloudSettingsView,
   DatasetScanResponse,
   FormatResponse,
+  InferenceBackendKind,
   InitModelResponse,
   LoraStatus,
   LrcResponse,
@@ -284,6 +287,16 @@ export const api = {
 
   testCloudConnection(body?: CloudSettingsInput): Promise<CloudConnectionTest> {
     return postJson<CloudConnectionTest>('/api/settings/cloud/test', body ?? {});
+  },
+
+  /* ---------- 推理后端切换 ---------- */
+
+  backends(): Promise<BackendInfo> {
+    return requestJson<BackendInfo>('/api/backends');
+  },
+
+  switchBackend(backend: InferenceBackendKind): Promise<BackendSwitchView> {
+    return postJson<BackendSwitchView>('/api/backends/switch', { backend });
   },
 };
 

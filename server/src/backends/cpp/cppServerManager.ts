@@ -3,6 +3,7 @@ import { createServer } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Logger } from 'pino';
 import { AppError } from '../../errors.js';
+import { killProcessTree } from '../../utils/processTree.js';
 
 export interface CppServerCommand {
   command: string;
@@ -105,14 +106,14 @@ export class CppServerManager {
       await new Promise<void>((resolve) => {
         const forceTimer = setTimeout(() => {
           this.options.logger.warn('C++ 推理进程未在限定时间内退出，强制结束');
-          child.kill('SIGKILL');
+          killProcessTree(child, 'SIGKILL');
         }, STOP_TIMEOUT_MS);
 
         child.once('exit', () => {
           clearTimeout(forceTimer);
           resolve();
         });
-        child.kill();
+        killProcessTree(child);
       });
     } finally {
       this.isStopping = false;
@@ -133,6 +134,8 @@ export class CppServerManager {
         cwd: command.cwd,
         stdio: ['ignore', 'pipe', 'pipe'],
         windowsHide: true,
+        // POSIX 下用独立进程组，才能在结束时连同孙进程一起收掉
+        detached: process.platform !== 'win32',
       });
     } catch (error) {
       throw new AppError(`无法启动 C++ 推理进程（${command.command}）`, 502, 'UPSTREAM_UNAVAILABLE', { cause: error });

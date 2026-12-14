@@ -5,8 +5,9 @@ import { fileURLToPath } from 'node:url';
 import type { Express } from 'express';
 import pino from 'pino';
 import { createApp } from '../../src/app.js';
-import { createBackend } from '../../src/backends/index.js';
+import { createBackend, createBackendFactories } from '../../src/backends/index.js';
 import type { InferenceBackend } from '../../src/backends/types.js';
+import { SwitchableBackend } from '../../src/backends/switchableBackend.js';
 import { loadConfig } from '../../src/config.js';
 import { TaskStore } from '../../src/store/taskStore.js';
 
@@ -36,11 +37,25 @@ export interface TestContext {
   app: Express;
   store: TaskStore;
   backend: InferenceBackend;
+  switchable: SwitchableBackend;
   dataDir: string;
   cleanup: () => Promise<void>;
 }
 
 export const testServerRoot = serverRoot;
+
+/** 鍒犻櫎涓存椂鐩綍锛欳++ 鍚庣鐨勪换鍔″彲鑳借繕鍦ㄥ啓鏂囦欢锛屽垹涓嶆帀鏃堕噸璇曞嚑娆?*/
+async function removeDataDir(dataDir: string): Promise<void> {
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    try {
+      await rm(dataDir, { recursive: true, force: true });
+      return;
+    } catch (error) {
+      if (attempt === 4) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+  }
+}
 
 export async function createDataDir(): Promise<string> {
   return mkdtemp(join(serverRoot, '.test-tmp-'));
@@ -53,7 +68,7 @@ export async function createStore(dataDir: string, historyLimit: number): Promis
   return store;
 }
 
-/** 创建指向模拟 acestep-api 的完整应用（真实客户端 + 真实存储，临时目录位于 server/ 下） */
+/** 鍒涘缓鎸囧悜妯℃嫙 acestep-api 鐨勫畬鏁村簲鐢紙鐪熷疄瀹㈡埛绔?+ 鐪熷疄瀛樺偍锛屼复鏃剁洰褰曚綅浜?server/ 涓嬶級 */
 export async function createTestContext(options: TestContextOptions): Promise<TestContext> {
   const dataDir = options.dataDir ?? (await createDataDir());
   const config = loadConfig({
@@ -81,22 +96,28 @@ export async function createTestContext(options: TestContextOptions): Promise<Te
 
   const backend = createBackend({ config, store, logger });
   await backend.start();
-  const app = createApp({ config, logger, backend, store });
+  const switchable = new SwitchableBackend({
+    initial: backend,
+    factories: createBackendFactories(config, store, logger),
+    logger,
+  });
+  const app = createApp({ config, logger, backend: switchable, switchable, store });
 
   return {
     app,
     store,
     backend,
+    switchable,
     dataDir,
     cleanup: async () => {
       await store.flush();
       await backend.close();
-      await rm(dataDir, { recursive: true, force: true });
+      await removeDataDir(dataDir);
     },
   };
 }
 
-/** 创建使用 C++ 后端的应用；推理进程由外部（测试里的模拟服务）提供，平台不负责拉起 */
+/** 鍒涘缓浣跨敤 C++ 鍚庣鐨勫簲鐢紱鎺ㄧ悊杩涚▼鐢卞閮紙娴嬭瘯閲岀殑妯℃嫙鏈嶅姟锛夋彁渚涳紝骞冲彴涓嶈礋璐ｆ媺璧?*/
 export async function createCppTestContext(options: CppTestContextOptions): Promise<TestContext> {
   const dataDir = options.dataDir ?? (await createDataDir());
   const config = loadConfig({
@@ -125,22 +146,28 @@ export async function createCppTestContext(options: CppTestContextOptions): Prom
 
   const backend = createBackend({ config, store, logger });
   await backend.start();
-  const app = createApp({ config, logger, backend, store });
+  const switchable = new SwitchableBackend({
+    initial: backend,
+    factories: createBackendFactories(config, store, logger),
+    logger,
+  });
+  const app = createApp({ config, logger, backend: switchable, switchable, store });
 
   return {
     app,
     store,
     backend,
+    switchable,
     dataDir,
     cleanup: async () => {
       await store.flush();
       await backend.close();
-      await rm(dataDir, { recursive: true, force: true });
+      await removeDataDir(dataDir);
     },
   };
 }
 
-/** 让 supertest 把响应体收集为 Buffer（音频等二进制内容） */
+/** 璁?supertest 鎶婂搷搴斾綋鏀堕泦涓?Buffer锛堥煶棰戠瓑浜岃繘鍒跺唴瀹癸級 */
 export function binaryParser(response: Stream, callback: (error: Error | null, body: unknown) => void): void {
   const chunks: Buffer[] = [];
   response.on('data', (chunk: Buffer) => chunks.push(chunk));

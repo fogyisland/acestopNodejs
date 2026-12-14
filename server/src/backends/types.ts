@@ -142,6 +142,12 @@ export interface InferenceBackend {
   /** 启动时调用：C++ 后端负责拉起推理进程并恢复中断的任务 */
   start(): Promise<void>;
 
+  /**
+   * 切换后端后调用：确保推理服务真的就绪（拉起进程并等健康检查通过）。
+   * 没实现时表示不需要额外准备。
+   */
+  prepare?(): Promise<void>;
+
   checkHealth(timeoutMs?: number): Promise<BackendHealthResult>;
   listModels(): Promise<BackendModels>;
   initModel(input: InitModelRequest): Promise<BackendInitModel>;

@@ -1,0 +1,184 @@
+import { spawn, type ChildProcess } from 'node:child_process';
+import { setTimeout as delay } from 'node:timers/promises';
+import type { Logger } from 'pino';
+import { AppError } from '../errors.js';
+import { killProcessTree } from '../utils/processTree.js';
+
+export interface PythonServiceManagerOptions {
+  /** 启动命令，例如 uv */
+  command: string;
+  /** 启动参数，例如 ["run", "acestep-api"] */
+  args: string[];
+  /** 工作目录，一般是 acestep-api 的源码目录 */
+  cwd: string;
+  /** 健康检查：返回 true 表示服务可用 */
+  waitForHealth: () => Promise<boolean>;
+  readyTimeoutMs: number;
+  logger: Logger;
+  pollIntervalMs?: number;
+}
+
+const DEFAULT_POLL_INTERVAL_MS = 1_000;
+const STOP_TIMEOUT_MS = 8_000;
+const MAX_LOG_LINE_LENGTH = 2_000;
+const RECENT_OUTPUT_LINES = 12;
+
+/**
+ * Python 推理服务（acestep-api）的进程托管。
+ *
+ * 与 C++ 推理进程一样由 Node 拉起与停止：切换后端时把上一个后端的进程停掉，
+ * 显存就不会被两个后端同时占住。
+ */
+export class PythonServiceManager {
+  private readonly options: PythonServiceManagerOptions;
+  private child: ChildProcess | null = null;
+  private startPromise: Promise<void> | null = null;
+  private isStopping = false;
+  private ready = false;
+  private outputBuffer = '';
+  private readonly recentLines: string[] = [];
+
+  constructor(options: PythonServiceManagerOptions) {
+    this.options = options;
+  }
+
+  isRunning(): boolean {
+    return this.child !== null && this.child.exitCode === null && this.child.signalCode === null;
+  }
+
+  isReady(): boolean {
+    return this.ready && this.isRunning();
+  }
+
+  getRecentOutput(): readonly string[] {
+    return this.recentLines;
+  }
+
+  /** 服务没起来就拉起并等健康检查通过；并发调用共享同一次启动 */
+  ensureRunning(): Promise<void> {
+    if (this.isReady()) return Promise.resolve();
+    if (this.startPromise === null) {
+      this.startPromise = this.start().finally(() => {
+        this.startPromise = null;
+      });
+    }
+    return this.startPromise;
+  }
+
+  /**
+   * 只把进程拉起来，不等健康检查。
+   * 平台启动时用这个：不用为了一个后台推理服务把平台启动卡住几十秒。
+   */
+  startBackground(): Promise<void> {
+    if (this.isRunning()) return Promise.resolve();
+    if (this.startPromise === null) {
+      this.startPromise = this.spawn().finally(() => {
+        this.startPromise = null;
+      });
+    }
+    return this.startPromise;
+  }
+
+  async stop(): Promise<void> {
+    const child = this.child;
+    this.child = null;
+    this.ready = false;
+    if (child === null) return;
+
+    this.isStopping = true;
+    try {
+      await new Promise<void>((resolve) => {
+        const forceTimer = setTimeout(() => {
+          this.options.logger.warn('Python 推理服务未在限定时间内退出，强制结束');
+          killProcessTree(child, 'SIGKILL');
+        }, STOP_TIMEOUT_MS);
+
+        child.once('exit', () => {
+          clearTimeout(forceTimer);
+          resolve();
+        });
+        killProcessTree(child);
+      });
+    } finally {
+      this.isStopping = false;
+      this.flushOutput();
+    }
+  }
+
+  private async start(): Promise<void> {
+    if (this.isRunning()) await this.stop();
+    await this.spawn();
+
+    const deadline = Date.now() + this.options.readyTimeoutMs;
+    const pollInterval = this.options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
+
+    while (Date.now() < deadline) {
+      if (!this.isRunning()) {
+        throw new AppError(
+          `Python 推理服务启动失败。最近输出：${this.getRecentOutput().slice(-5).join(' / ') || '（没有输出）'}`,
+          502,
+          'UPSTREAM_ERROR',
+        );
+      }
+      if (await this.options.waitForHealth()) {
+        this.ready = true;
+        this.options.logger.info('Python 推理服务已就绪');
+        return;
+      }
+      await delay(pollInterval);
+    }
+
+    await this.stop();
+    throw new AppError(`Python 推理服务在 ${this.options.readyTimeoutMs} 毫秒内没有就绪`, 504, 'UPSTREAM_TIMEOUT');
+  }
+
+  /** 拉起进程并把输出接到日志，不等待健康检查 */
+  private async spawn(): Promise<void> {
+    const { command, args, cwd, logger } = this.options;
+    if (this.isRunning()) await this.stop();
+
+    logger.info({ command, args, cwd }, '正在拉起 Python 推理服务');
+    const child = spawn(command, args, {
+      cwd,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true,
+      // POSIX 下用独立进程组，才能在结束时连同孙进程一起收掉
+      detached: process.platform !== 'win32',
+      env: { ...process.env },
+    });
+    this.child = child;
+
+    child.stdout?.on('data', (chunk: Buffer) => this.handleOutput(chunk));
+    child.stderr?.on('data', (chunk: Buffer) => this.handleOutput(chunk));
+    child.once('exit', (code, signal) => {
+      if (this.isStopping) return;
+      this.ready = false;
+      if (this.child === child) this.child = null;
+      logger.warn({ code, signal }, 'Python 推理服务意外退出');
+    });
+  }
+
+  private handleOutput(chunk: Buffer): void {
+    const text = chunk.toString('utf8');
+    this.outputBuffer += text;
+
+    const lines = this.outputBuffer.split(/\r?\n/);
+    this.outputBuffer = lines.pop() ?? '';
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (trimmed.length === 0) continue;
+      const text2 = trimmed.length > MAX_LOG_LINE_LENGTH ? `${trimmed.slice(0, MAX_LOG_LINE_LENGTH)}…` : trimmed;
+      this.recentLines.push(text2);
+      if (this.recentLines.length > RECENT_OUTPUT_LINES) this.recentLines.shift();
+      this.options.logger.info({ source: 'acestep-api' }, text2);
+    }
+  }
+
+  private flushOutput(): void {
+    const rest = this.outputBuffer.trim();
+    if (rest.length === 0) return;
+    this.recentLines.push(rest);
+    if (this.recentLines.length > RECENT_OUTPUT_LINES) this.recentLines.shift();
+    this.outputBuffer = '';
+  }
+}

@@ -21,6 +21,7 @@ import type {
   TrainingCapability,
 } from './extendedTypes.js';
 import { createPythonExtendedCapabilities } from './pythonExtended.js';
+import type { PythonServiceManager } from './pythonServiceManager.js';
 import type {
   BackendFormatResult,
   BackendHealthResult,
@@ -39,6 +40,8 @@ export interface PythonBackendOptions {
   client: AceStepClient;
   store: TaskStore;
   logger: Logger;
+  /** 由平台托管 acestep-api 进程时提供，调用前会确保服务已就绪 */
+  manager?: PythonServiceManager | null;
 }
 
 /** Python 推理服务（acestep-api）后端：任务由上游排队执行，网关只做代理与归一化 */
@@ -53,11 +56,13 @@ export class PythonBackend implements InferenceBackend {
   private readonly client: AceStepClient;
   private readonly store: TaskStore;
   private readonly logger: Logger;
+  private readonly manager: PythonServiceManager | null;
 
   constructor(options: PythonBackendOptions) {
     this.client = options.client;
     this.store = options.store;
     this.logger = options.logger;
+    this.manager = options.manager ?? null;
 
     const extended = createPythonExtendedCapabilities({ client: this.client, logger: this.logger });
     this.lora = extended.lora;
@@ -66,8 +71,20 @@ export class PythonBackend implements InferenceBackend {
     this.scoring = extended.scoring;
   }
 
+  /** 托管模式下先确保推理服务进程已经起来 */
+  private async ensureRunning(): Promise<void> {
+    await this.manager?.ensureRunning();
+  }
+
   async start(): Promise<void> {
-    // Python 推理服务由用户独立部署，平台启动时不需要做任何事
+    // 托管模式下由平台拉起 acestep-api；非托管模式由用户自己部署
+    // 这里只把进程拉起来，不等健康检查，避免拖慢平台启动
+    await this.manager?.startBackground();
+  }
+
+  /** 切换后端时调用：等到推理服务真的可用 */
+  async prepare(): Promise<void> {
+    await this.ensureRunning();
   }
 
   async checkHealth(timeoutMs?: number): Promise<BackendHealthResult> {
@@ -91,6 +108,7 @@ export class PythonBackend implements InferenceBackend {
   }
 
   async listModels(): Promise<BackendModels> {
+    await this.ensureRunning();
     const inventory = await this.client.listModels();
     return {
       models: inventory.models.map(toModelView),
@@ -102,6 +120,7 @@ export class PythonBackend implements InferenceBackend {
   }
 
   async initModel(input: InitModelRequest): Promise<BackendInitModel> {
+    await this.ensureRunning();
     const result = await this.client.initModel({ ...input }, { timeoutMs: 1_800_000 });
     return {
       message: result.message ?? '模型初始化完成',
@@ -116,6 +135,7 @@ export class PythonBackend implements InferenceBackend {
   }
 
   async stats(): Promise<BackendStats> {
+    await this.ensureRunning();
     const stats = await this.client.stats();
     const jobs: Record<string, unknown> = stats.jobs ?? {};
     return {
@@ -133,6 +153,7 @@ export class PythonBackend implements InferenceBackend {
   }
 
   async formatInput(input: FormatInputRequest): Promise<BackendFormatResult> {
+    await this.ensureRunning();
     const result = await this.client.formatInput(buildUpstreamFormatPayload(input), { timeoutMs: 300_000 });
     return {
       caption: result.caption ?? input.prompt,
@@ -147,6 +168,7 @@ export class PythonBackend implements InferenceBackend {
   }
 
   async randomSample(sampleType: RandomSampleType): Promise<BackendRandomSample> {
+    await this.ensureRunning();
     const sample = await this.client.createRandomSample(sampleType);
     return normalizeRandomSample(sampleType, sample);
   }
@@ -209,6 +231,7 @@ export class PythonBackend implements InferenceBackend {
   }
 
   async createTask(input: CreateTaskInput, files: ReleaseTaskFiles | undefined): Promise<StoredTask> {
+    await this.ensureRunning();
     const payload = buildUpstreamTaskPayload(input, {
       hasReferenceUpload: files?.referenceAudio !== undefined,
       hasSourceUpload: files?.sourceAudio !== undefined,
@@ -229,6 +252,7 @@ export class PythonBackend implements InferenceBackend {
   }
 
   async queryTasks(taskIds: string[]): Promise<BackendTaskState[]> {
+    await this.ensureRunning();
     const results = await this.client.queryResult(taskIds);
     return results.map((raw) => toBackendTaskState(raw, this.store, this.logger));
   }
@@ -238,6 +262,7 @@ export class PythonBackend implements InferenceBackend {
   }
 
   async close(): Promise<void> {
-    // 无需释放资源
+    // 托管模式下结束 acestep-api 进程，释放显存
+    await this.manager?.stop();
   }
 }

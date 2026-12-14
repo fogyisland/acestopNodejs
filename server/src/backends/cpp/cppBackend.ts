@@ -173,6 +173,11 @@ export class CppBackend implements InferenceBackend {
     }
   }
 
+  /** 切换后端时调用：等推理进程真的就绪 */
+  async prepare(): Promise<void> {
+    await this.manager?.ensureRunning();
+  }
+
   async checkHealth(timeoutMs: number = HEALTH_TIMEOUT_MS): Promise<BackendHealthResult> {
     if (this.manager !== null && !this.manager.isReady()) {
       return {
