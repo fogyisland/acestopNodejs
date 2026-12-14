@@ -13,6 +13,7 @@ import {
 import { AdvancedFields } from './AdvancedFields';
 import { AudioFileField } from './AudioFileField';
 import { EditFields } from './EditFields';
+import { LyricsEditor, type GenerateLyricsInput } from './LyricsEditor';
 import { Button, SectionLabel, Segmented, SelectInput, TextArea, TextInput, Toggle } from './ui/controls';
 
 const MODE_OPTIONS: Array<{ value: CreateMode; label: string }> = [
@@ -67,10 +68,24 @@ interface CustomFieldsProps {
   files: TaskFiles;
   onFilesChange: (files: TaskFiles) => void;
   models: ModelInfo[];
+  onPolish: () => void;
+  onGenerateLyrics: (input: GenerateLyricsInput) => Promise<string>;
+  isPolishing: boolean;
+  isGeneratingLyrics: boolean;
 }
 
 /** 自定义模式：描述、歌词、音乐属性、参考音频与高级参数 */
-function CustomFields({ form, setField, files, onFilesChange, models }: CustomFieldsProps) {
+function CustomFields({
+  form,
+  setField,
+  files,
+  onFilesChange,
+  models,
+  onPolish,
+  onGenerateLyrics,
+  isPolishing,
+  isGeneratingLyrics,
+}: CustomFieldsProps) {
   return (
     <div className="grid gap-4">
       <TextArea
@@ -81,13 +96,15 @@ function CustomFields({ form, setField, files, onFilesChange, models }: CustomFi
         value={form.prompt}
         onChange={(event) => setField('prompt', event.target.value)}
       />
-      <TextArea
-        label="歌词"
-        rows={8}
-        placeholder={'[Verse 1]\n在这里填写歌词\n\n[Chorus]\n副歌'}
-        hint="用 [Verse]、[Chorus]、[Bridge] 等标签标记结构；留空则为纯音乐。"
+      <LyricsEditor
         value={form.lyrics}
-        onChange={(event) => setField('lyrics', event.target.value)}
+        onChange={(value) => setField('lyrics', value)}
+        onPolish={onPolish}
+        onGenerate={onGenerateLyrics}
+        isPolishing={isPolishing}
+        isGenerating={isGeneratingLyrics}
+        defaultLanguage={form.vocalLanguage}
+        defaultDuration={parseOptionalNumber(form.audioDuration) ?? null}
       />
 
       <div className="grid gap-3">
@@ -244,30 +261,34 @@ export function CreatePanel({
     }
   };
 
-  const handleExpandLyrics = async (): Promise<void> => {
+  /**
+   * 「生成歌词」页签的对话框提交：按填写的内容与方向写一版歌词，
+   * 生成完成后回填到歌词框。
+   */
+  const handleGenerateLyrics = async (input: GenerateLyricsInput): Promise<string> => {
     setError(null);
     setMessage(null);
 
-    const prompt = form.prompt.trim().length > 0 ? form.prompt : form.lyrics;
-    if (prompt.trim().length === 0) {
-      setError('请先填写音乐描述或歌词，再扩展歌词');
-      return;
+    const direction = [input.content.trim(), input.direction.trim()].filter((part) => part.length > 0).join('；');
+    const prompt = direction.length > 0 ? direction : form.prompt.trim();
+    if (prompt.length === 0) {
+      throw new Error('请先填写想写什么，或者填写音乐描述');
     }
 
     setIsExpanding(true);
     try {
       const result = await api.expandLyrics({
         prompt,
-        lyrics: form.lyrics,
-        language: form.vocalLanguage,
-        duration: parseOptionalNumber(form.audioDuration),
+        lyrics: '',
+        language: input.language.length > 0 ? input.language : form.vocalLanguage,
+        duration: input.duration ?? parseOptionalNumber(form.audioDuration),
+        sections: input.sections ?? undefined,
         style: 'expand',
       });
 
       onFormChange((previous) => ({
         ...previous,
         lyrics: result.lyrics,
-        prompt: result.caption.length > 0 ? result.caption : previous.prompt,
         bpm: result.bpm === null ? previous.bpm : String(result.bpm),
         keyScale: result.keyScale.length > 0 ? result.keyScale : previous.keyScale,
         timeSignature: result.timeSignature.length > 0 ? result.timeSignature : previous.timeSignature,
@@ -275,8 +296,10 @@ export function CreatePanel({
         vocalLanguage: result.vocalLanguage.length > 0 ? result.vocalLanguage : previous.vocalLanguage,
       }));
       setMessage(`${LYRICS_ENGINE_LABELS[result.engine]}：${result.note}`);
+      return result.lyrics;
     } catch (caught) {
       setError(toErrorMessage(caught));
+      throw caught;
     } finally {
       setIsExpanding(false);
     }
@@ -347,7 +370,17 @@ export function CreatePanel({
         )}
 
         {form.mode === 'custom' && (
-          <CustomFields form={form} setField={setField} files={files} onFilesChange={setFiles} models={models} />
+          <CustomFields
+            form={form}
+            setField={setField}
+            files={files}
+            onFilesChange={setFiles}
+            models={models}
+            onPolish={() => void handleFormat()}
+            onGenerateLyrics={handleGenerateLyrics}
+            isPolishing={isFormatting}
+            isGeneratingLyrics={isExpanding}
+          />
         )}
 
         {form.mode === 'edit' && (
@@ -407,16 +440,6 @@ export function CreatePanel({
         <Button type="submit" variant="primary" disabled={isBusy}>
           {isSubmitting ? '正在提交…' : form.mode === 'edit' ? '处理音频' : '生成音乐'}
         </Button>
-        {form.mode === 'custom' && (
-          <>
-            <Button onClick={() => void handleFormat()} disabled={isBusy}>
-              {isFormatting ? '润色中…' : '润色'}
-            </Button>
-            <Button onClick={() => void handleExpandLyrics()} disabled={isBusy}>
-              {isExpanding ? '扩展中…' : '扩展歌词'}
-            </Button>
-          </>
-        )}
         {form.mode !== 'edit' && (
           <Button onClick={() => void handleRandom()} disabled={isBusy}>
             {isSampling ? '加载中…' : '随机示例'}
