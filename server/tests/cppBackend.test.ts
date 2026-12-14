@@ -668,6 +668,7 @@ describe('C++ 后端配置', () => {
       '--vae-chunk', '128',
       '--no-fa', '--clamp-fp16',
     ]);
-    expect(config.cpp.ditModel?.endsWith('models\\dit.gguf')).toBe(true);
+    // 路径分隔符随系统变化，统一成 / 再比较
+    expect(config.cpp.ditModel?.replace(/\\/g, '/').endsWith('models/dit.gguf')).toBe(true);
   });
 });
