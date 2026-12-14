@@ -1,0 +1,147 @@
+#!/usr/bin/env bash
+# ACE-Step 1.5 Node.js 平台 · 一键安装 / 启动脚本（Linux / macOS）
+#
+# 用法：
+#   ./scripts/install.sh --port 3001 --backend cpp --cpp-port 18080
+#   ./scripts/install.sh --help
+#
+# 脚本做的事：检查 Node → 安装依赖 → 生成 .env（端口可配）→ 构建 → 启动平台。
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+
+PORT="3001"
+HOST="127.0.0.1"
+BACKEND="python"
+CPP_PORT="18080"
+PYTHON_PORT="8001"
+DATA_DIR="./data"
+PREFIX="$ROOT_DIR"
+SKIP_INSTALL="false"
+SKIP_BUILD="false"
+NO_START="false"
+WITH_VERIFY="false"
+
+usage() {
+  cat <<'EOF'
+用法：./scripts/install.sh [选项]
+
+  --prefix <目录>        安装目录（默认：脚本所在的项目目录）
+  --port <端口>          平台监听端口（默认 3001）
+  --host <地址>          平台监听地址（默认 127.0.0.1）
+  --backend <cpp|python> 推理后端（默认 python）
+  --cpp-port <端口>      C++ 推理服务端口（默认 18080）
+  --python-port <端口>   Python 推理服务端口（默认 8001）
+  --data-dir <目录>      数据目录（默认 ./data）
+  --skip-install         跳过 npm ci
+  --skip-build           跳过 npm run build
+  --with-verify          安装后跑一次 npm run verify
+  --no-start             只安装不启动
+  -h, --help             显示本帮助
+
+示例：
+  ./scripts/install.sh --port 8080 --backend python --python-port 9001
+EOF
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --prefix) PREFIX="$2"; shift 2 ;;
+    --port) PORT="$2"; shift 2 ;;
+    --host) HOST="$2"; shift 2 ;;
+    --backend) BACKEND="$2"; shift 2 ;;
+    --cpp-port) CPP_PORT="$2"; shift 2 ;;
+    --python-port) PYTHON_PORT="$2"; shift 2 ;;
+    --data-dir) DATA_DIR="$2"; shift 2 ;;
+    --skip-install) SKIP_INSTALL="true"; shift ;;
+    --skip-build) SKIP_BUILD="true"; shift ;;
+    --with-verify) WITH_VERIFY="true"; shift ;;
+    --no-start) NO_START="true"; shift ;;
+    -h|--help) usage; exit 0 ;;
+    *) echo "未知参数：$1" >&2; usage; exit 1 ;;
+  esac
+done
+
+if [[ "$BACKEND" != "cpp" && "$BACKEND" != "python" ]]; then
+  echo "错误：--backend 只能是 cpp 或 python" >&2
+  exit 1
+fi
+
+cd "$PREFIX"
+
+echo "==> 检查 Node.js"
+if ! command -v node >/dev/null 2>&1; then
+  echo "错误：没有找到 node，请先安装 Node.js 22.12 以上版本" >&2
+  exit 1
+fi
+NODE_VERSION="$(node -v)"
+NODE_MAJOR="$(node -p 'process.versions.node.split(".")[0]')"
+NODE_MINOR="$(node -p 'process.versions.node.split(".")[1]')"
+if [[ "$NODE_MAJOR" -lt 22 || ( "$NODE_MAJOR" -eq 22 && "$NODE_MINOR" -lt 12 ) ]]; then
+  echo "错误：Node.js 版本过低（$NODE_VERSION），需要 22.12 以上" >&2
+  exit 1
+fi
+echo "    Node.js $NODE_VERSION"
+
+if [[ "$SKIP_INSTALL" != "true" ]]; then
+  echo "==> 安装依赖（npm ci）"
+  npm ci --no-audit --no-fund
+else
+  echo "==> 跳过依赖安装"
+fi
+
+echo "==> 生成配置文件 .env"
+node scripts/write-env.mjs \
+  --out .env \
+  --template .env.example \
+  --port "$PORT" \
+  --host "$HOST" \
+  --backend "$BACKEND" \
+  --cpp-port "$CPP_PORT" \
+  --python-port "$PYTHON_PORT" \
+  --data-dir "$DATA_DIR"
+
+if [[ "$WITH_VERIFY" == "true" ]]; then
+  echo "==> 质量门禁（npm run verify）"
+  npm run verify
+fi
+
+if [[ "$SKIP_BUILD" != "true" ]]; then
+  echo "==> 构建（npm run build）"
+  npm run build
+else
+  echo "==> 跳过构建"
+fi
+
+mkdir -p "$DATA_DIR"
+
+if [[ "$BACKEND" == "cpp" ]]; then
+  if [[ -z "$(grep -E '^CPP_SERVER_BIN=.+' .env | cut -d= -f2-)" ]]; then
+    cat <<'EOF'
+
+注意：选择了 C++ 后端，但 .env 里没有配置 CPP_SERVER_BIN 和三个模型文件，
+平台启动时会拒绝运行。请按 docs/DEPLOY_ACESTEP_CPP.md 准备 ace-server 与 GGUF 模型后重新启动。
+EOF
+  fi
+fi
+
+cat <<EOF
+
+安装完成。
+
+  平台地址   http://$HOST:$PORT
+  推理后端   $BACKEND
+  数据目录   $DATA_DIR
+  配置文件   $PREFIX/.env
+
+启动：cd $PREFIX && npm start
+EOF
+
+if [[ "$NO_START" == "true" ]]; then
+  exit 0
+fi
+
+echo "==> 启动平台"
+exec npm start

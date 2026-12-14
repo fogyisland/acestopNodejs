@@ -178,7 +178,12 @@ Acestep15/
 │       ├── hooks/              任务轮询、服务状态
 │       └── lib/                表单转换、格式化
 ├── scripts/check-upstream.mjs  推理服务连通性检查
+├── scripts/install.ps1         Windows 一键安装 / 启动脚本
+├── scripts/install.sh          Linux / macOS 一键安装 / 启动脚本
 ├── scripts/start-python-backend.ps1  启动本地 Python 推理服务
+├── scripts/write-env.mjs       按参数生成 .env（端口等配置的唯一来源）
+├── scripts/package-release.mjs 打一键安装包
+├── docs/DEPLOY.md              部署指南（安装包、端口、后台运行、升级回滚）
 ├── docs/DEPLOY_ACESTEP.md      Python 推理服务部署指南
 ├── docs/DEPLOY_ACESTEP_CPP.md  C++ 推理后端部署指南
 ├── docs/DEPLOY_ACESTEP_SCORING.md  质量评分与 LRC 的上游补丁说明
@@ -216,6 +221,18 @@ npm run build
 npm start
 # 打开 http://127.0.0.1:3001
 ```
+
+**也可以用一键安装包**（Releases 里有打包好的压缩包，端口可配）：
+
+```bash
+# Linux / macOS
+./scripts/install.sh --port 3001 --backend python --python-port 8001
+# Windows
+powershell -ExecutionPolicy ByPass -File scripts\install.ps1 -Port 3001 -Backend python -PythonPort 9001
+```
+
+安装脚本会检查 Node → `npm ci` → 生成 `.env`（端口等参数）→ 构建 → 启动。
+完整部署说明（后台运行、systemd、升级回滚、端口一览、常见问题）见 [docs/DEPLOY.md](docs/DEPLOY.md)。
 
 **可选：接云端大模型写词**（显存不够加载语言模型时很有用）
 
@@ -360,6 +377,7 @@ C++ 后端其余参数（码率、VAE 分块、附加启动参数等）见 `.env
 | `npm run typecheck` | 两个工作区的 `tsc --noEmit` |
 | `npm test` | 网关测试（含模拟上游的端到端测试）、前端测试 |
 | `npm run verify` | **= lint + typecheck + test，发布前必须全绿** |
+| `npm run package` | 打一键安装包到 `release/`（tar.gz + zip） |
 | `npm run check:upstream` | 打印推理服务与模型的加载状态 |
 
 打包或部署前必须在本地跑完 `npm run verify`，任一步失败都不允许发布。当前测试规模：网关 132 项、前端 23 项。
