@@ -272,62 +272,19 @@ fi
 
 cd "$REPO_DIR"
 
-# 把 uv 的解析环境锁到本机平台 + Python 3.12，
-# 否则 uv 会为 3.11 分支去拉另一个平台的预编译 wheel
-PLATFORM_TAG="linux"
-if [[ "$(uname -s)" == "Darwin" ]]; then PLATFORM_TAG="darwin"; fi
-EXPECTED="environments = [\"sys_platform == '${PLATFORM_TAG}' and python_version == '3.12'\"]"
-if ! grep -qF "$EXPECTED" pyproject.toml; then
-  echo "==> 锁定 uv 解析环境（${PLATFORM_TAG} + Python 3.12）"
-  python3 - "$EXPECTED" <<'PY' || true
-import re
-import sys
-from pathlib import Path
-
-expected = sys.argv[1]
-path = Path("pyproject.toml")
-text = path.read_text(encoding="utf-8")
-
-# 上游的 pyproject 里已有 required-environments，判断时要锚定行首，
-# 否则 required-environments 会被当成 environments 而漏改。
-env_line_pattern = re.compile(r"(?m)^environments = \[.*\]$")
-existing = env_line_pattern.search(text)
-
-if existing is None:
-    # 没有就插到 [tool.uv.sources] 之前（它属于 [tool.uv] 表）。
-    # 只匹配行首的段落标题：上游注释里也提到了 [tool.uv.sources]，
-    # 不锚定行首会把注释改坏，pyproject.toml 直接解析失败。
-    text = re.sub(
-        r"(?m)^\[tool\.uv\.sources\]",
-        lambda m: expected + "\n\n" + m.group(0),
-        text,
-        count=1,
-    )
-else:
-    # 已经有 environments 行（可能是别的平台的），直接换成当前平台的
-    text = env_line_pattern.sub(lambda _m: expected, text, count=1)
-
-# 自检：environments 行与段落标题都只能有一个
-env_count = len(re.findall(r"(?m)^environments = \[", text))
-header_count = len(re.findall(r"(?m)^\[tool\.uv\.sources\]", text))
-if env_count != 1 or header_count != 1:
-    print(f"改写后 pyproject.toml 不合法（environments {env_count} 个，段落 {header_count} 个）", file=sys.stderr)
-    sys.exit(1)
-
-path.write_text(text, encoding="utf-8")
-print("已写入 environments")
-PY
-fi
-
-echo "==> 安装依赖（uv sync）"
+# 不改上游的 pyproject.toml：一改，锁文件就失效，uv 会重新解析，
+# 而上游的锁只给 Python 3.11 钉了 flash-attn，重新解析就得去 GitHub
+# 拉那个 240 MB 的 wheel（本机网络拉不动）。
+# 用 --frozen 直接按上游锁文件装，跳过重新解析。
+echo "==> 安装依赖（uv sync --frozen）"
 if [[ "$OFFLINE" == "true" ]]; then
   if [[ ! -d "$CACHE_DIR" ]]; then
     echo "错误：离线安装需要 --cache-dir 指向已有的 uv 缓存（当前：$CACHE_DIR）" >&2
     exit 1
   fi
-  "$UV_EXE" sync --offline --python "$PORTABLE_PYTHON"
+  "$UV_EXE" sync --frozen --offline --python "$PORTABLE_PYTHON"
 else
-  "$UV_EXE" sync --python "$PORTABLE_PYTHON"
+  "$UV_EXE" sync --frozen --python "$PORTABLE_PYTHON"
 fi
 
 if [[ "$SKIP_MODELS" != "true" ]]; then

@@ -146,7 +146,7 @@ else
   sync_target="3.12"
   [[ -n "$PORTABLE_PYTHON" ]] && sync_target="$PORTABLE_PYTHON"
   echo '     正在用本地缓存做一次干净的离线安装（uv sync --offline）…'
-  if (cd "$temp_dir" && uv sync --offline --python "$sync_target" >/dev/null 2>&1); then
+  if (cd "$temp_dir" && uv sync --frozen --offline --python "$sync_target" >/dev/null 2>&1); then
     step '离线依赖解析成功（uv sync --offline）' true "$CACHE_DIR"
     probe=$(cd "$temp_dir" && uv run python -c "import torch, transformers; print(torch.__version__, torch.cuda.is_available())" 2>&1 | tail -n 1)
     if [[ $? -eq 0 ]]; then

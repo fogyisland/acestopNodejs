@@ -144,8 +144,10 @@ fi
 cd "$REPO_DIR"
 
 if [[ "$SKIP_DEPS" != "true" ]]; then
-  echo "==> 预下载 Python 依赖（uv sync，wheel 会留在缓存里）"
-  "$UV_EXE" sync --python "$PYTHON_VERSION"
+  echo "==> 预下载 Python 依赖（uv sync --frozen，wheel 会留在缓存里）"
+  # --frozen：直接按上游锁文件装，不重新解析
+  # （上游的锁只给 Python 3.11 钉了 flash-attn，重新解析会去拉 240 MB 的 wheel）
+  "$UV_EXE" sync --frozen --python "$PYTHON_VERSION"
   echo "    缓存大小：$(du -sh "$CACHE_DIR" | cut -f1)"
 fi
 

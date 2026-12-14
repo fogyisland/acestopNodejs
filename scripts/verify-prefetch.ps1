@@ -140,7 +140,7 @@ if (-not (Test-Path (Join-Path $Repo '.git'))) {
             Write-Host '     正在用本地缓存做一次干净的离线安装（uv sync --offline）…' -ForegroundColor DarkGray
             Push-Location $tempDir
             try {
-                & uv sync --offline --python $syncTarget 2>$null | Out-Null
+                & uv sync --frozen --offline --python $syncTarget 2>$null | Out-Null
                 $offlineOk = $LASTEXITCODE -eq 0
             } finally {
                 Pop-Location

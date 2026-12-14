@@ -131,8 +131,10 @@ if (-not (Test-Path (Join-Path $repoDir '.git'))) {
 Push-Location $repoDir
 try {
     if (-not $SkipDeps) {
-        Write-Host '==> 预下载 Python 依赖（uv sync，wheel 会留在缓存里）'
-        & $uvExe sync --python $pythonVersion
+        Write-Host '==> 预下载 Python 依赖（uv sync --frozen，wheel 会留在缓存里）'
+        # --frozen：直接按上游锁文件装，不重新解析
+        # （上游的锁只给 Python 3.11 钉了 flash-attn，重新解析会去拉 240 MB 的 wheel）
+        & $uvExe sync --frozen --python $pythonVersion
         if ($LASTEXITCODE -ne 0) { Write-Host '依赖预下载失败' -ForegroundColor Red; exit 1 }
         $cacheSize = '{0:N1} GB' -f ((Get-ChildItem -Recurse -File $cacheDir | Measure-Object Length -Sum).Sum / 1GB)
         Write-Host "    缓存大小：$cacheSize"

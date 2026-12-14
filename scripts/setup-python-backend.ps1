@@ -274,54 +274,19 @@ if ($Update) {
 
 Push-Location $repoDir
 try {
-    # 把 uv 的解析环境锁到本机平台 + Python 3.12，
-    # 否则 uv 会为 3.11 分支去拉另一个平台的预编译 wheel（Windows 上拉不通）
-    $pyproject = Join-Path $repoDir 'pyproject.toml'
-    $content = Get-Content $pyproject -Raw
-    $platformTag = if ($onWindows) { 'win32' } elseif ($onMacOS) { 'darwin' } else { 'linux' }
-    $expected = "environments = [`"sys_platform == '$platformTag' and python_version == '3.12'`"]"
-    # 上游的 pyproject 里已有 required-environments，判断时要锚定行首，
-    # 否则 required-environments 会被当成 environments 而漏改。
-    # 注意：不用 $ 收尾 —— .NET 的多行 $ 只认 \n，CRLF 文件会匹配不上。
-    $envLinePattern = '(?m)^environments = \[[^\r\n]*\]'
-    $existing = [regex]::Match($content, $envLinePattern).Value
-    if ($existing -ne $expected) {
-        Write-Host "==> 锁定 uv 解析环境（$platformTag + Python 3.12）"
-        $evaluator = [System.Text.RegularExpressions.MatchEvaluator]{ param($match) $expected }
-        if ($existing) {
-            # 已经有 environments 行（可能是别的平台的），直接换成当前平台的
-            $content = [regex]::Replace($content, $envLinePattern, $evaluator, 1)
-        } else {
-            # 没有就插到 [tool.uv.sources] 之前（它属于 [tool.uv] 表）。
-            # 只匹配行首的段落标题：上游注释里也提到了 [tool.uv.sources]，
-            # 不锚定行首会把注释改坏，pyproject.toml 直接解析失败。
-            $prefix = "$expected`r`n`r`n"
-            $content = [regex]::Replace(
-                $content,
-                '(?m)^\[tool\.uv\.sources\]',
-                [System.Text.RegularExpressions.MatchEvaluator]{ param($match) $prefix + $match.Value },
-                1
-            )
-        }
-        # 自检：environments 行与段落标题都只能有一个
-        $envCount = ([regex]::Matches($content, '(?m)^environments = \[')).Count
-        $headerCount = ([regex]::Matches($content, '(?m)^\[tool\.uv\.sources\]')).Count
-        if ($envCount -ne 1 -or $headerCount -ne 1) {
-            Write-Host "错误：改写后 pyproject.toml 不合法（environments $envCount 个，段落 $headerCount 个）" -ForegroundColor Red
-            exit 1
-        }
-        [System.IO.File]::WriteAllText($pyproject, $content, (New-Object System.Text.UTF8Encoding($false)))
-    }
-
-    Write-Host '==> 安装依赖（uv sync）'
+    # 不改上游的 pyproject.toml：一改，锁文件就失效，uv 会重新解析，
+    # 而上游的锁只给 Python 3.11 钉了 flash-attn，重新解析就得去 GitHub
+    # 拉那个 240 MB 的 wheel（本机网络拉不动）。
+    # 用 --frozen 直接按上游锁文件装，跳过重新解析。
+    Write-Host '==> 安装依赖（uv sync --frozen）'
     if ($Offline) {
         if (-not (Test-Path $CacheDir)) {
             Write-Host "错误：离线安装需要 -CacheDir 指向已有的 uv 缓存（当前：$CacheDir）" -ForegroundColor Red
             exit 1
         }
-        & $uvExe sync --offline --python $portablePython
+        & $uvExe sync --frozen --offline --python $portablePython
     } else {
-        & $uvExe sync --python $portablePython
+        & $uvExe sync --frozen --python $portablePython
     }
     if ($LASTEXITCODE -ne 0) { Write-Host '依赖安装失败' -ForegroundColor Red; exit 1 }
 
