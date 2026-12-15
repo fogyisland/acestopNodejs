@@ -38,6 +38,7 @@ $cacheDir = Join-Path $Dir 'uv-cache'
 $uvDir = Join-Path $Dir 'uv'
 $pythonDir = Join-Path $Dir 'python'
 $modelsDir = Join-Path $Dir 'models'
+$nodeDir = Join-Path $Dir 'node'
 $failures = New-Object System.Collections.Generic.List[string]
 
 function Write-Step([string] $name, [bool] $ok, [string] $detail) {
@@ -75,7 +76,18 @@ Write-Step 'uv 目录存在' (Test-Path $uvDir) $uvDir
 Write-Step 'Python 目录存在' (Test-Path $pythonDir) $pythonDir
 Write-Step '模型目录存在' (Test-Path $modelsDir) $modelsDir
 
-# 2. uv（独立可执行文件，目标机器不用预装）
+# 2. portable Node（目标机器不用预装 Node）
+$nodeExe = Join-Path $nodeDir 'node.exe'
+if (-not (Test-Path $nodeExe)) { $nodeExe = Join-Path $nodeDir 'bin\node' }
+if (Test-Path $nodeExe) {
+    $nodeVersionText = & $nodeExe -v 2>$null
+    $nodeOk = $LASTEXITCODE -eq 0
+    Write-Step 'portable Node 可执行' $nodeOk (($nodeVersionText | Select-Object -Last 1) -replace '\s+', ' ')
+} else {
+    Write-Step 'portable Node 可执行' $false '目录里找不到 node 可执行文件'
+}
+
+# 3. uv（独立可执行文件，目标机器不用预装）
 $uvExe = Join-Path $uvDir 'uv.exe'
 if (-not (Test-Path $uvExe)) { $uvExe = Join-Path $uvDir 'uv' }
 if (Test-Path $uvExe) {

@@ -182,11 +182,15 @@ powershell -ExecutionPolicy ByPass -File scripts\prefetch-python-backend.ps1 -Pa
 
 ```
 .acestep-py/prefetch/
-├── uv/          uv 独立可执行文件（约 22 MB）
+├── node/         portable Node.js（约 90 MB）
+├── uv/           uv 独立可执行文件（约 22 MB）
 ├── python/       portable Python 发行版（约 60 MB）
 ├── uv-cache/     所有 Python 依赖的 wheel 缓存（约 8 GB）
 └── models/       模型文件（约 11 GB）
 ```
+
+目标机器上装 Node：把 `node/` 整个目录拷成项目的 `.acestep-node/` 即可，
+`scripts/setup-node.ps1 -Dir <目录>` 也能直接用这份。
 
 拷到目标机器后离线安装：
 
@@ -200,6 +204,9 @@ powershell -ExecutionPolicy ByPass -File scripts\setup-python-backend.ps1 `
 
 Linux / macOS 用同名脚本的 `.sh` 版本，参数一致
 （`--offline`、`--cache-dir`、`--python-dir`、`--models-dir`）。
+
+Node 的离线安装就是拷目录：把 `prefetch/node` 拷成项目的 `.acestep-node`，
+安装脚本会自动用它（不用系统的 node）。
 
 下载完可以校验一遍，确认东西真的齐、真的能用：
 

@@ -38,6 +38,7 @@ CACHE_DIR="${PREFETCH_DIR}/uv-cache"
 UV_DIR="${PREFETCH_DIR}/uv"
 PYTHON_DIR="${PREFETCH_DIR}/python"
 MODELS_DIR="${PREFETCH_DIR}/models"
+NODE_DIR="${PREFETCH_DIR}/node"
 FAILURES=()
 
 step() {
@@ -78,6 +79,14 @@ echo ''
 [[ -d "$UV_DIR" ]] && step 'uv 目录存在' true "$UV_DIR" || step 'uv 目录存在' false "$UV_DIR"
 [[ -d "$PYTHON_DIR" ]] && step 'Python 目录存在' true "$PYTHON_DIR" || step 'Python 目录存在' false "$PYTHON_DIR"
 [[ -d "$MODELS_DIR" ]] && step '模型目录存在' true "$MODELS_DIR" || step '模型目录存在' false "$MODELS_DIR"
+
+# portable Node（目标机器不用预装 Node）
+if [[ -x "${NODE_DIR}/bin/node" || -x "${NODE_DIR}/node.exe" ]]; then
+  node_text="$("${NODE_DIR}/bin/node" -v 2>&1 || "${NODE_DIR}/node.exe" -v 2>&1 | tail -n 1)"
+  step 'portable Node 可执行' true "$node_text"
+else
+  step 'portable Node 可执行' false '目录里找不到 node 可执行文件'
+fi
 
 # uv（独立可执行文件，目标机器不用预装）
 if [[ -x "${UV_DIR}/uv" ]]; then

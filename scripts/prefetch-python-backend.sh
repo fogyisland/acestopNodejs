@@ -65,12 +65,17 @@ CACHE_DIR="${PREFETCH_DIR}/uv-cache"
 UV_DIR="${PREFETCH_DIR}/uv"
 PYTHON_DIR="${PREFETCH_DIR}/python"
 MODELS_DIR="${PREFETCH_DIR}/models"
+NODE_DIR="${PREFETCH_DIR}/node"
 
 echo "==> 预下载目录：${PREFETCH_DIR}"
-mkdir -p "$CACHE_DIR" "$UV_DIR" "$PYTHON_DIR" "$MODELS_DIR"
+mkdir -p "$CACHE_DIR" "$UV_DIR" "$PYTHON_DIR" "$MODELS_DIR" "$NODE_DIR"
 export UV_CACHE_DIR="$CACHE_DIR"
 export UV_PYTHON_INSTALL_DIR="$PYTHON_DIR"
 export UV_PYTHON_PREFERENCE="only-managed"
+
+# portable Node：目标机器上没装 Node 也能用，直接调 setup-node 脚本复用同一份逻辑
+echo "==> 预下载 portable Node 到 ${NODE_DIR}"
+"$SCRIPT_DIR/setup-node.sh" --dir "$NODE_DIR"
 
 # 当前平台对应的 uv 发行包名
 uv_asset_name() {
@@ -174,6 +179,7 @@ cat <<EOF
 预下载完成。
 
   目录        $PREFETCH_DIR
+  Node        $NODE_DIR
   uv          $UV_DIR
   依赖缓存    $CACHE_DIR
   Python      $PYTHON_DIR
@@ -185,4 +191,5 @@ cat <<EOF
     --cache-dir "$CACHE_DIR" \\
     --python-dir "$PYTHON_DIR" \\
     --models-dir "$MODELS_DIR"
+  （Node 直接把 $NODE_DIR 整个拷成 .acestep-node）
 EOF

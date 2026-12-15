@@ -17,6 +17,23 @@ import { fileURLToPath } from 'node:url';
 
 const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
+/**
+ * 找 npm：项目里的 portable Node 优先，其次系统 PATH 里的。
+ * 只装了 portable Node 的机器上，PATH 里是没有 npm 的。
+ */
+function resolveNpm() {
+  const localDir = resolve(rootDir, '.acestep-node');
+  const candidates = [
+    resolve(localDir, 'npm.cmd'),
+    resolve(localDir, 'bin', 'npm'),
+    resolve(localDir, 'npm'),
+  ];
+  for (const candidate of candidates) {
+    if (existsSync(candidate)) return candidate;
+  }
+  return process.platform === 'win32' ? 'npm.cmd' : 'npm';
+}
+
 /** 读取根目录 .env（只取需要的键） */
 function readRootEnv() {
   const envPath = resolve(rootDir, '.env');
@@ -106,15 +123,17 @@ console.log(`  推理服务      ${inferenceAddress}   （后端：${backend}）
 console.log('  ────────────────────────────────────────────');
 console.log('');
 
+const npmCommand = resolveNpm();
+
 const serverEnv = { ...process.env, PORT: String(apiPort), INFERENCE_BACKEND: backend };
-start('网关', 'npm', ['run', 'dev', '--workspace', 'server'], serverEnv);
+start('网关', npmCommand, ['run', 'dev', '--workspace', 'server'], serverEnv);
 
 // 前端端口用命令行传给 Vite；strictPort 关掉，端口被占用时自动往后找
 const webEnv = {
   ...process.env,
   VITE_API_TARGET: `http://${host}:${apiPort}`,
 };
-start('前端', 'npm', ['run', 'dev', '--workspace', 'web', '--', '--port', String(webPort), '--strictPort', 'false'], webEnv);
+start('前端', npmCommand, ['run', 'dev', '--workspace', 'web', '--', '--port', String(webPort), '--strictPort', 'false'], webEnv);
 
 // 平台起来后补一条实际地址：托管模式下推理服务的端口可能被自动调整过
 void (async () => {

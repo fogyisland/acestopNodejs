@@ -36,6 +36,11 @@ $repoDir = Join-Path $workDir 'ACE-Step-1.5'
 $upstream = 'https://github.com/ACE-Step/ACE-Step-1.5.git'
 $pythonVersion = '3.12'
 
+# 调子脚本用的 powershell 完整路径，PATH 被裁剪过也能用
+$psExe = 'powershell'
+$psInHome = Join-Path $PSHOME 'powershell.exe'
+if (Test-Path $psInHome) { $psExe = $psInHome }
+
 # Windows PowerShell 5.1 没有 $IsWindows / $IsMacOS，$PSVersionTable.Platform 也是空的，
 # 这里用最朴素可靠的判断：$env:OS 在所有 Windows 上都是 Windows_NT。
 $onWindows = ($env:OS -eq 'Windows_NT')
@@ -54,12 +59,18 @@ $cacheDir = Join-Path $Dir 'uv-cache'
 $uvDir = Join-Path $Dir 'uv'
 $pythonDir = Join-Path $Dir 'python'
 $modelsDir = Join-Path $Dir 'models'
+$nodeDir = Join-Path $Dir 'node'
 
 Write-Host "==> 预下载目录：$Dir"
-New-Item -ItemType Directory -Force -Path $cacheDir, $uvDir, $pythonDir, $modelsDir | Out-Null
+New-Item -ItemType Directory -Force -Path $cacheDir, $uvDir, $pythonDir, $modelsDir, $nodeDir | Out-Null
 $env:UV_CACHE_DIR = $cacheDir
 $env:UV_PYTHON_INSTALL_DIR = $pythonDir
 $env:UV_PYTHON_PREFERENCE = 'only-managed'
+
+# portable Node：目标机器上没装 Node 也能用，直接调 setup-node 脚本复用同一份逻辑
+Write-Host "==> 预下载 portable Node 到 $nodeDir"
+& $psExe -ExecutionPolicy ByPass -File (Join-Path $scriptDir 'setup-node.ps1') -Dir $nodeDir
+if ($LASTEXITCODE -ne 0) { Write-Host 'portable Node 预下载失败' -ForegroundColor Red; exit 1 }
 
 # ---------------------------------------------------------------------------
 # 项目内的 uv（独立静态二进制，不需要任何 Python）
@@ -169,6 +180,7 @@ if (-not [string]::IsNullOrWhiteSpace($Package)) {
 Write-Host ''
 Write-Host '预下载完成。' -ForegroundColor Green
 Write-Host "  目录        $Dir"
+Write-Host "  Node        $nodeDir"
 Write-Host "  uv          $uvDir"
 Write-Host "  依赖缓存    $cacheDir"
 Write-Host "  Python      $pythonDir"
@@ -176,6 +188,7 @@ Write-Host "  模型        $modelsDir"
 Write-Host ''
 Write-Host '拷到目标机器后离线安装：'
 Write-Host "  powershell -ExecutionPolicy ByPass -File scripts\setup-python-backend.ps1 -Offline -UvDir `"$uvDir`" -CacheDir `"$cacheDir`" -PythonDir `"$pythonDir`" -ModelsDir `"$modelsDir`""
+Write-Host "  （Node 直接把 $nodeDir 整个拷成 .acestep-node）"
 
 # 原生命令（uv 等）会把进度写到 stderr，PowerShell 5.1 会把它记成错误记录，
 # 导致脚本退出码变成 1 —— 这里显式返回 0。
