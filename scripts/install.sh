@@ -5,10 +5,13 @@
 #   ./scripts/install.sh --port 3001 --backend cpp --cpp-port 18080
 #   ./scripts/install.sh --help
 #
-# 脚本做的事：检查 Node → 安装依赖 → 生成 .env（端口可配）→ 构建 → 启动平台。
+# 脚本做的事：准备 Node → 安装依赖 → 生成 .env（端口可配）→ 构建 → 启动平台。
+#
+# Node.js 优先用项目里的 portable 版本（.acestep-node，scripts/setup-node.sh 下载的），
+# 没有才用系统 PATH 里的；系统里也没有就自动下一份到项目目录里。
 #
 # 加 --setup-backend 时，会顺便调 scripts/setup-python-backend.sh 把 Python 推理服务
-# 也装好（portable Python + 依赖 + 模型），机器上不需要预装 Python，也不需要 CUDA Toolkit。
+# 也装好（uv + portable Python + 依赖 + 模型），机器上不需要预装 Python，也不需要 CUDA Toolkit。
 
 set -euo pipefail
 
@@ -27,6 +30,8 @@ SKIP_BUILD="false"
 NO_START="false"
 WITH_VERIFY="false"
 SETUP_BACKEND="false"
+SETUP_NODE="false"
+NODE_VERSION="22.24.0"
 
 usage() {
   cat <<'EOF'
@@ -43,6 +48,8 @@ usage() {
   --skip-build           跳过 npm run build
   --with-verify          安装后跑一次 npm run verify
   --setup-backend        顺便把 Python 推理服务也装好（下载约 19 GB）
+  --setup-node           强制用项目内的 portable Node（重新下载一份）
+  --node-version <版本>  portable Node 的版本（默认 22.24.0）
   --no-start             只安装不启动
   -h, --help             显示本帮助
 
@@ -65,6 +72,8 @@ while [[ $# -gt 0 ]]; do
     --skip-build) SKIP_BUILD="true"; shift ;;
     --with-verify) WITH_VERIFY="true"; shift ;;
     --setup-backend) SETUP_BACKEND="true"; shift ;;
+    --setup-node) SETUP_NODE="true"; shift ;;
+    --node-version) NODE_VERSION="$2"; shift 2 ;;
     --no-start) NO_START="true"; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "未知参数：$1" >&2; usage; exit 1 ;;
@@ -78,23 +87,67 @@ fi
 
 cd "$PREFIX"
 
-echo "==> 检查 Node.js"
-if ! command -v node >/dev/null 2>&1; then
-  echo "错误：没有找到 node，请先安装 Node.js 22.12 以上版本" >&2
+# ---------------------------------------------------------------------------
+# Node.js：项目内的 portable 版本优先，其次系统
+# ---------------------------------------------------------------------------
+resolve_node() {
+  local root="$1"
+  if [[ -x "${root}/.acestep-node/bin/node" ]]; then
+    echo "${root}/.acestep-node/bin/node|${root}/.acestep-node/bin/npm|项目内 portable"
+    return 0
+  fi
+  if [[ -x "${root}/.acestep-node/node.exe" ]]; then
+    echo "${root}/.acestep-node/node.exe|${root}/.acestep-node/npm.cmd|项目内 portable"
+    return 0
+  fi
+  local system_node
+  system_node="$(command -v node || true)"
+  if [[ -n "$system_node" ]]; then
+    echo "${system_node}|$(dirname "$system_node")/npm|系统安装"
+    return 0
+  fi
+  return 1
+}
+
+echo "==> 准备 Node.js"
+if ! NODE_INFO="$(resolve_node "$PREFIX")"; then
+  echo "    系统里没有 Node.js，下一份 portable 版本到项目目录"
+  "$SCRIPT_DIR/setup-node.sh" --version "$NODE_VERSION"
+  NODE_INFO="$(resolve_node "$PREFIX")"
+elif [[ "$SETUP_NODE" == "true" ]]; then
+  # 明确要求用项目内的：强制刷新一份
+  "$SCRIPT_DIR/setup-node.sh" --version "$NODE_VERSION" --force
+  NODE_INFO="$(resolve_node "$PREFIX")"
+fi
+
+if [[ -z "${NODE_INFO:-}" ]]; then
+  echo "错误：Node.js 准备失败" >&2
   exit 1
 fi
-NODE_VERSION="$(node -v)"
-NODE_MAJOR="$(node -p 'process.versions.node.split(".")[0]')"
-NODE_MINOR="$(node -p 'process.versions.node.split(".")[1]')"
+NODE_BIN="${NODE_INFO%%|*}"
+REST="${NODE_INFO#*|}"
+NPM_BIN="${REST%%|*}"
+NODE_KIND="${REST#*|}"
+
+NODE_VERSION_TEXT="$("$NODE_BIN" -v)"
+NODE_MAJOR="$(echo "$NODE_VERSION_TEXT" | sed 's/^v//' | cut -d. -f1)"
+NODE_MINOR="$(echo "$NODE_VERSION_TEXT" | sed 's/^v//' | cut -d. -f2)"
 if [[ "$NODE_MAJOR" -lt 22 || ( "$NODE_MAJOR" -eq 22 && "$NODE_MINOR" -lt 12 ) ]]; then
-  echo "错误：Node.js 版本过低（$NODE_VERSION），需要 22.12 以上" >&2
+  echo "错误：Node.js 版本过低（$NODE_VERSION_TEXT），需要 22.12 以上" >&2
   exit 1
 fi
-echo "    Node.js $NODE_VERSION"
+echo "    Node.js $NODE_VERSION_TEXT（$NODE_KIND：$NODE_BIN）"
+
+# npm 脚本里的 node 是从 PATH 解析的，npm 自己不会把它所在目录加进去。
+# 用 portable 版本时把目录放到 PATH 最前面，
+# 保证「系统里没装 node」的机器上构建和启动都用项目内这一份。
+if [[ "$NODE_KIND" == "项目内 portable" ]]; then
+  export PATH="$(dirname "$NODE_BIN"):$PATH"
+fi
 
 if [[ "$SKIP_INSTALL" != "true" ]]; then
   echo "==> 安装依赖（npm ci）"
-  npm ci --no-audit --no-fund
+  "$NPM_BIN" ci --no-audit --no-fund
 else
   echo "==> 跳过依赖安装"
 fi
@@ -141,16 +194,16 @@ if [[ -n "$UV_COMMAND" ]]; then
   ENV_ARGS+=(--python-command "$UV_COMMAND")
 fi
 
-node scripts/write-env.mjs "${ENV_ARGS[@]}"
+"$NODE_BIN" scripts/write-env.mjs "${ENV_ARGS[@]}"
 
 if [[ "$WITH_VERIFY" == "true" ]]; then
   echo "==> 质量门禁（npm run verify）"
-  npm run verify
+  "$NPM_BIN" run verify
 fi
 
 if [[ "$SKIP_BUILD" != "true" ]]; then
   echo "==> 构建（npm run build）"
-  npm run build
+  "$NPM_BIN" run build
 else
   echo "==> 跳过构建"
 fi
@@ -173,10 +226,12 @@ cat <<EOF
 
   平台地址   http://$HOST:$PORT
   推理后端   $BACKEND
+  Node.js    $NODE_BIN
   数据目录   $DATA_DIR
   配置文件   $PREFIX/.env
 
-启动：cd $PREFIX && npm start
+启动：$PREFIX/scripts/start-platform.sh
+     （或 cd $PREFIX && npm start，前提是 PATH 里有 node）
 EOF
 
 if [[ "$NO_START" == "true" ]]; then
@@ -184,4 +239,4 @@ if [[ "$NO_START" == "true" ]]; then
 fi
 
 echo "==> 启动平台"
-exec npm start
+exec "$NPM_BIN" start

@@ -40,21 +40,51 @@ powershell -ExecutionPolicy ByPass -File scripts\install.ps1 -Port 3001 -Backend
 
 | 步骤 | 做什么 | 耗时（本机实测） |
 |---|---|---|
-| 1 | 检查 Node.js ≥ 22.12 | 秒级 |
+| 1 | 检查 Node.js —— 系统里没有就下一份 **portable Node** 到 `.acestep-node/` | 45 秒 |
 | 2 | `npm ci` 装平台依赖 | 1–2 分钟 |
-| 3 | 下载项目内的 **uv**（独立可执行文件，22 MB） | 30 秒 |
-| 4 | 下载 **portable Python**（独立 CPython 3.12，60 MB） | 30 秒 |
+| 3 | 下载项目内的 **uv**（独立可执行文件，22 MB） | 85 秒 |
+| 4 | 下载 **portable Python**（独立 CPython 3.12，60 MB） | 39 秒 |
 | 5 | 克隆官方仓库 `ACE-Step-1.5` | 30 秒 |
-| 6 | `uv sync --frozen` 装推理依赖（约 8 GB 缓存） | 10–25 分钟 |
-| 7 | 下载模型到 `.acestep-py/ACE-Step-1.5/checkpoints`（约 11 GB） | 10–25 分钟 |
+| 6 | `uv sync --frozen` 装推理依赖（约 8 GB 缓存） | 与下一步合计 26 分钟 |
+| 7 | 下载模型到 `.acestep-py/ACE-Step-1.5/checkpoints`（约 11 GB） | ↑ |
 | 8 | 生成 `.env` → `npm run build` → 启动平台并托管拉起 `acestep-api` | 2–3 分钟 |
 
 装完 `http://127.0.0.1:3001` 就能用，推理服务的接口也由平台反向代理到 `/upstream/*`。
 
-> **不需要预装 Python，不需要预装 uv，不需要装 CUDA Toolkit** —— 只要有 NVIDIA 驱动。
-> 整套 Python 环境都在 `.acestep-py/` 里（`uv/` + `python/` + `.venv`），
-> `UV_PYTHON_PREFERENCE=only-managed` 保证 uv 不会去用系统里的 Python。
-> 详见 [DEPLOY_ACESTEP.md](DEPLOY_ACESTEP.md)。
+### 这台机器需要准备什么
+
+| 需要 | 不需要 |
+|---|---|
+| NVIDIA 驱动 | Node.js（脚本自己下 portable 版本到 `.acestep-node/`） |
+| 约 25 GB 磁盘 | Python（用 `.acestep-py/python` 那份 portable 发行版） |
+| | uv（脚本自己下独立二进制） |
+| | CUDA Toolkit（CUDA 运行时在 PyTorch 的 wheel 里） |
+
+整套 Node 与 Python 环境都在项目目录里：
+`.acestep-node/`（Node）、`.acestep-py/`（uv + portable Python + 虚拟环境 + 模型）。
+
+> **Windows 上装依赖前先停掉平台**：Windows 会锁住正在运行的 `acestep-api.exe`，
+> uv 换不了文件会报「另一个程序正在使用此文件」。
+>
+> ```powershell
+> Get-NetTCPConnection -LocalPort 3001 -State Listen | ForEach-Object {
+>   taskkill /PID $_.OwningProcess /T /F
+> }
+> ```
+
+### 启动平台
+
+```powershell
+# Windows：用项目内的 portable Node
+powershell -ExecutionPolicy ByPass -File scripts\start-platform.ps1
+```
+
+```bash
+# Linux / macOS
+./scripts/start-platform.sh
+```
+
+如果系统 PATH 里有 node，`npm start` 也一样能用。
 
 ### 安装步骤（分步版）
 
@@ -99,6 +129,8 @@ powershell -ExecutionPolicy ByPass -File scripts\install.ps1 -Port 3001 -Backend
 | 跳过构建 | `--skip-build` | `-SkipBuild` | — | 用已构建产物时用 |
 | 附带质量检查 | `--with-verify` | `-WithVerify` | — | 安装后跑一次 `npm run verify` |
 | 一并装推理服务 | `--setup-backend` | `-SetupBackend` | — | 顺便装 Python 推理服务（下载约 19 GB） |
+| 强制用项目内 Node | `--setup-node` | `-SetupNode` | — | 重新下一份 portable Node 到 `.acestep-node/` |
+| Node 版本 | `--node-version` | `-NodeVersion` | 22.24.0 | 要下的 portable Node 版本 |
 | 只装不启 | `--no-start` | `-NoStart` | — | 交给 systemd / 计划任务拉起 |
 
 ### 装完确认

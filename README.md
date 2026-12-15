@@ -191,6 +191,10 @@ Acestep15/
 ├── scripts/check-upstream.mjs  推理服务连通性检查
 ├── scripts/install.ps1         Windows 一键安装 / 启动脚本
 ├── scripts/install.sh          Linux / macOS 一键安装 / 启动脚本
+├── scripts/setup-node.ps1      准备项目内的 portable Node.js（Windows）
+├── scripts/setup-node.sh       同上（Linux / macOS）
+├── scripts/start-platform.ps1  用项目内 Node 启动平台（Windows）
+├── scripts/start-platform.sh   同上（Linux / macOS）
 ├── scripts/setup-python-backend.ps1  准备本地 Python 推理环境（Windows）
 ├── scripts/setup-python-backend.sh   准备本地 Python 推理环境（Linux / macOS）
 ├── scripts/prefetch-python-backend.ps1  预下载 portable Python、依赖与模型（Windows）
@@ -213,20 +217,28 @@ Acestep15/
 
 **前置条件**
 
-- Node.js ≥ 22.12（开发时使用 25.8）
 - 推理后端二选一：
   - Python：按 [docs/DEPLOY_ACESTEP.md](docs/DEPLOY_ACESTEP.md) 部署 `acestep-api`
   - C++：按 [docs/DEPLOY_ACESTEP_CPP.md](docs/DEPLOY_ACESTEP_CPP.md) 准备 `ace-server` 和 GGUF 模型
 
-Python 后端的环境由脚本一次备齐（**机器上不需要预装 Python，也不需要装 CUDA Toolkit**）：
+**Node.js 和 Python 都不用预装**：安装脚本会自己下载 portable 版本放进项目目录
+（`.acestep-node/` 和 `.acestep-py/`），系统里有没有装、装的是哪份，都不影响。
+唯一需要人工准备的是 **NVIDIA 驱动**（CUDA 运行时由 PyTorch 的 wheel 自带）。
+
+Python 后端的环境由脚本一次备齐：
 
 ```powershell
-# Windows：克隆官方仓库 + 装 portable Python + 装依赖 + 下模型 + 写配置
+# Windows：克隆官方仓库 + 装项目内 uv + 装 portable Python + 装依赖 + 下模型 + 写配置
 powershell -ExecutionPolicy ByPass -File scripts\setup-python-backend.ps1
 ```
 
-只需要 NVIDIA 驱动（CUDA 运行时由 PyTorch 的 wheel 自带），详见
-[docs/DEPLOY_ACESTEP.md 的「CUDA 需要单独装吗？」](docs/DEPLOY_ACESTEP.md#11-cuda-需要单独装吗)。
+Node.js 想要项目内的版本：
+
+```powershell
+powershell -ExecutionPolicy ByPass -File scripts\setup-node.ps1
+```
+
+详见 [docs/DEPLOY_ACESTEP.md 的「CUDA 需要单独装吗？」](docs/DEPLOY_ACESTEP.md#11-cuda-需要单独装吗)。
 
 **步骤**
 
