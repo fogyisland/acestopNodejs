@@ -7,6 +7,8 @@ import { TaskCard } from './TaskCard';
 import { Button } from './ui/controls';
 
 const CONFIRM_TIMEOUT_MS = 3_000;
+/** 每次渲染的任务卡片上限：避免一次挂载大量播放器/音频节点，用户可点「显示更多」加载 */
+const PAGE_SIZE = 20;
 
 type FilterValue = 'all' | 'active' | 'succeeded' | 'failed';
 
@@ -64,7 +66,21 @@ export function TakesPanel({
   const [isConfirmingBatch, setIsConfirmingBatch] = useState(false);
   const [filter, setFilter] = useState<FilterValue>('all');
   const [query, setQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
+  const [exportMode, setExportMode] = useState<'full' | 'lyrics' | 'params'>('full');
+  const [visibleLimit, setVisibleLimit] = useState(PAGE_SIZE);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+
+  // 搜索输入防抖：避免每敲一个字就对全部任务跑过滤
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedQuery(query), 150);
+    return () => window.clearTimeout(timer);
+  }, [query]);
+
+  // 筛选/搜索变化时回到第一页
+  useEffect(() => {
+    setVisibleLimit(PAGE_SIZE);
+  }, [filter, debouncedQuery]);
 
   useEffect(() => {
     if (!isConfirmingClear) return;
@@ -96,32 +112,29 @@ export function TakesPanel({
     let active = 0;
     let succeeded = 0;
     let failed = 0;
+    let outputs = 0;
+    let duration = 0;
     for (const task of tasks) {
       if (task.status === 'queued' || task.status === 'running') active += 1;
       else if (task.status === 'succeeded') succeeded += 1;
       else failed += 1;
-    }
-    return { all: tasks.length, active, succeeded, failed };
-  }, [tasks]);
-
-  const visibleTasks = useMemo(() => {
-    const trimmed = query.trim();
-    return tasks.filter((task) => matchesFilter(task, filter) && matchesQuery(task, trimmed));
-  }, [tasks, filter, query]);
-
-  const stats = useMemo(() => {
-    let outputs = 0;
-    let duration = 0;
-    for (const task of tasks) {
       outputs += task.outputs.length;
       for (const output of task.outputs) {
         if (output.metas.duration !== null && output.metas.duration > 0) duration += output.metas.duration;
       }
     }
-    return { outputs, duration };
+    return { all: tasks.length, active, succeeded, failed, outputs, duration };
   }, [tasks]);
-  const totalOutputs = stats.outputs;
-  const totalDuration = stats.duration;
+
+  const visibleTasks = useMemo(() => {
+    const trimmed = debouncedQuery.trim();
+    return tasks.filter((task) => matchesFilter(task, filter) && matchesQuery(task, trimmed));
+  }, [tasks, filter, debouncedQuery]);
+
+  const totalOutputs = counts.outputs;
+  const totalDuration = counts.duration;
+  const renderedTasks = useMemo(() => visibleTasks.slice(0, visibleLimit), [visibleTasks, visibleLimit]);
+  const hasMoreTasks = visibleTasks.length > renderedTasks.length;
 
   const selectedInView = useMemo(
     () => visibleTasks.filter((task) => selectedIds.has(task.taskId)).map((task) => task.taskId),
@@ -179,6 +192,37 @@ export function TakesPanel({
   };
 
   const handleExport = (): void => {
+    if (exportMode === 'lyrics') {
+      const lines: string[] = [];
+      for (const task of visibleTasks) {
+        const title = task.request.sampleQuery || task.request.prompt || task.taskId.slice(0, 8);
+        for (const output of task.outputs) {
+          const lyrics = output.lyrics.length > 0 ? output.lyrics : task.request.lyrics;
+          if (lyrics.length === 0) continue;
+          lines.push(`### ${title} · Take ${output.index + 1}`, '', lyrics, '');
+        }
+      }
+      downloadTextFile(
+        timestampedFilename('acestep-lyrics', '.md'),
+        lines.length > 0 ? lines.join('\n') : '# 没有可导出的歌词\n',
+        'text/markdown',
+      );
+      return;
+    }
+    if (exportMode === 'params') {
+      const params = visibleTasks.map((task) => ({
+        taskId: task.taskId,
+        status: task.status,
+        createdAt: task.createdAt,
+        request: task.request,
+        error: task.error,
+      }));
+      downloadTextFile(
+        timestampedFilename('acestep-params', '.json'),
+        JSON.stringify({ exportedAt: new Date().toISOString(), total: params.length, tasks: params }, null, 2),
+      );
+      return;
+    }
     const payload = {
       exportedAt: new Date().toISOString(),
       total: visibleTasks.length,
@@ -235,11 +279,24 @@ export function TakesPanel({
             />
           </div>
           {tasks.length > 0 && (
+            <select
+              value={exportMode}
+              onChange={(event) => setExportMode(event.target.value as 'full' | 'lyrics' | 'params')}
+              aria-label="导出内容"
+              className="h-8 rounded-sm border border-line bg-ink px-2 pr-7 text-xs text-silk transition-colors hover:border-silk/30 focus:border-amber focus:outline-none"
+              title="选择导出内容"
+            >
+              <option value="full">全部 JSON</option>
+              <option value="lyrics">仅歌词 MD</option>
+              <option value="params">仅参数 JSON</option>
+            </select>
+          )}
+          {tasks.length > 0 && (
             <Button
               variant="ghost"
               onClick={handleExport}
               className="min-h-8 px-2.5 py-1 text-xs"
-              title="把当前筛选结果导出为 JSON"
+              title="把当前筛选结果导出为文件"
             >
               <Download aria-hidden="true" className="size-3.5" />
               <span className="hidden sm:inline">导出</span>
@@ -380,7 +437,7 @@ export function TakesPanel({
 
       {visibleTasks.length > 0 && (
         <div className="mt-4 grid grid-cols-1 gap-4">
-          {visibleTasks.map((task) => (
+          {renderedTasks.map((task) => (
             <TaskCard
               key={task.taskId}
               task={task}
@@ -391,6 +448,17 @@ export function TakesPanel({
               onToggleSelect={toggleSelect}
             />
           ))}
+          {hasMoreTasks && (
+            <div className="flex justify-center pt-1">
+              <Button
+                variant="secondary"
+                className="min-h-9 px-4 py-1.5 text-xs"
+                onClick={() => setVisibleLimit((previous) => previous + PAGE_SIZE)}
+              >
+                显示更多（剩余 {visibleTasks.length - renderedTasks.length} 条）
+              </Button>
+            </div>
+          )}
         </div>
       )}
     </div>

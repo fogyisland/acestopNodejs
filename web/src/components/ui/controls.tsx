@@ -287,7 +287,13 @@ export function Overlay({ onClose, labelledBy, children, variant = 'dialog', cla
     document.body.style.overflow = 'hidden';
 
     const panel = panelRef.current;
-    panel?.focus();
+    if (panel !== null) {
+      // 焦点落到容器内第一个可聚焦控件（没有时落到面板本身）
+      const initial = panel.querySelector<HTMLElement>(
+        'input:not([disabled]), textarea:not([disabled]), select:not([disabled]), button:not([disabled]), a[href]',
+      );
+      (initial ?? panel).focus();
+    }
 
     const handleKeyDown = (event: KeyboardEvent): void => {
       if (event.key === 'Escape') {

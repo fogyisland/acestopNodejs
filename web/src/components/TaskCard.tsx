@@ -1,7 +1,6 @@
 import type { InferenceBackendKind, TaskStatus, TaskView } from '../api/types';
 import { formatClock, formatPercent } from '../lib/format';
-import { TakeAnalysis } from './TakeAnalysis';
-import { TakePlayer } from './TakePlayer';
+import { OutputBlock } from './OutputBlock';
 import { Button, StatusDot, type StatusTone } from './ui/controls';
 import { memo } from 'react';
 import { Copy, RotateCcw, Trash2 } from 'lucide-react';
@@ -188,19 +187,14 @@ function TaskCardInner({
           (task.outputs.length > 0 ? (
             <div className="grid gap-3">
               {task.outputs.map((output) => (
-                <div key={output.index}>
-                  <TakePlayer
-                    playerId={`${task.taskId}-${output.index}`}
-                    output={output}
-                    downloadName={`acestep-${task.taskId.slice(0, 8)}-take${output.index + 1}.${audioFormat}`}
-                  />
-                  <TakeAnalysis
-                    taskId={task.taskId}
-                    takeIndex={output.index}
-                    backendKind={backendKind}
-                    hasLyrics={output.lyrics.length > 0 || request.lyrics.length > 0}
-                  />
-                </div>
+                <OutputBlock
+                  key={output.index}
+                  taskId={task.taskId}
+                  taskLyrics={request.lyrics}
+                  output={output}
+                  audioFormat={audioFormat}
+                  backendKind={backendKind}
+                />
               ))}
             </div>
           ) : (

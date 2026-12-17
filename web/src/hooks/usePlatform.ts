@@ -2,8 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, toErrorMessage } from '../api/client';
 import type { InitModelResponse, ModelsResponse, PlatformHealth, StatsResponse } from '../api/types';
 
-/** 面板打开时轮询更勤快，平时降低频率减少请求 */
-const POLL_INTERVAL_MS = 8_000;
+/** 面板打开时轮询更勤快；平时低频心跳，避免空闲时反复拉取统计与模型清单 */
+const IDLE_POLL_INTERVAL_MS = 20_000;
+const ACTIVE_POLL_INTERVAL_MS = 5_000;
 
 export interface PlatformState {
   health: PlatformHealth | null;
@@ -11,8 +12,13 @@ export interface PlatformState {
   models: ModelsResponse | null;
   isLoading: boolean;
   error: string | null;
-  refresh: () => Promise<void>;
+  refresh: (forceDetails?: boolean) => Promise<void>;
   switchModel: (modelName: string) => Promise<InitModelResponse>;
+}
+
+export interface PlatformOptions {
+  /** 服务/训练/设置任一面板打开时为 true：加快轮询并顺带刷新统计与模型 */
+  panelOpen?: boolean;
 }
 
 function healthEqual(left: PlatformHealth | null, right: PlatformHealth | null): boolean {
@@ -37,8 +43,19 @@ function healthEqual(left: PlatformHealth | null, right: PlatformHealth | null):
   );
 }
 
-/** 推理服务的健康状态、统计与模型清单；页面可见时定时刷新，面板打开时加快 */
-export function usePlatform(): PlatformState {
+function statsEqual(left: StatsResponse | null, right: StatsResponse): boolean {
+  if (left === null) return false;
+  return JSON.stringify(left) === JSON.stringify(right);
+}
+
+function modelsEqual(left: ModelsResponse | null, right: ModelsResponse): boolean {
+  if (left === null) return false;
+  return JSON.stringify(left) === JSON.stringify(right);
+}
+
+/** 推理服务的健康状态、统计与模型清单；面板打开时加快，面板关闭时只低频检查健康 */
+export function usePlatform(options: PlatformOptions = {}): PlatformState {
+  const panelOpen = options.panelOpen ?? false;
   const [health, setHealth] = useState<PlatformHealth | null>(null);
   const [stats, setStats] = useState<StatsResponse | null>(null);
   const [models, setModels] = useState<ModelsResponse | null>(null);
@@ -47,6 +64,13 @@ export function usePlatform(): PlatformState {
   const isMountedRef = useRef(true);
   const inFlightRef = useRef<Promise<void> | null>(null);
   const lastFetchAtRef = useRef(0);
+  const hasLoadedModelsRef = useRef(false);
+  const panelOpenRef = useRef(panelOpen);
+  panelOpenRef.current = panelOpen;
+  const modelsRef = useRef<ModelsResponse | null>(null);
+  const statsRef = useRef<StatsResponse | null>(null);
+  statsRef.current = stats;
+  modelsRef.current = models;
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -55,7 +79,7 @@ export function usePlatform(): PlatformState {
     };
   }, []);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (forceDetails = false) => {
     // 并发调用合并到同一个在途请求，避免面板刷新与定时轮询重复打上游
     if (inFlightRef.current !== null) return inFlightRef.current;
     const task = (async () => {
@@ -70,11 +94,19 @@ export function usePlatform(): PlatformState {
           return;
         }
 
+        const needDetails = forceDetails || panelOpenRef.current || !hasLoadedModelsRef.current;
+        if (!needDetails) return;
+
         const [statsResult, modelsResult] = await Promise.allSettled([api.stats(), api.models()]);
         if (!isMountedRef.current) return;
 
-        if (statsResult.status === 'fulfilled') setStats(statsResult.value);
-        if (modelsResult.status === 'fulfilled') setModels(modelsResult.value);
+        if (statsResult.status === 'fulfilled') {
+          if (!statsEqual(statsRef.current, statsResult.value)) setStats(statsResult.value);
+        }
+        if (modelsResult.status === 'fulfilled') {
+          hasLoadedModelsRef.current = true;
+          if (!modelsEqual(modelsRef.current, modelsResult.value)) setModels(modelsResult.value);
+        }
 
         const failure = [statsResult, modelsResult].find((result) => result.status === 'rejected');
         setError(failure?.status === 'rejected' ? toErrorMessage(failure.reason) : null);
@@ -97,6 +129,7 @@ export function usePlatform(): PlatformState {
   useEffect(() => {
     let isCancelled = false;
     let timer: number | null = null;
+    const interval = panelOpen ? ACTIVE_POLL_INTERVAL_MS : IDLE_POLL_INTERVAL_MS;
 
     const loop = (): void => {
       if (isCancelled || document.hidden || timer !== null) return;
@@ -104,7 +137,7 @@ export function usePlatform(): PlatformState {
         timer = null;
         if (!document.hidden) await refresh();
         loop();
-      }, POLL_INTERVAL_MS);
+      }, interval);
     };
 
     const handleVisibility = (): void => {
@@ -114,13 +147,12 @@ export function usePlatform(): PlatformState {
         return;
       }
       if (timer === null) {
-        // 页面切回来时如果距离上次刷新已经超过轮询间隔，立即补一次
-        if (Date.now() - lastFetchAtRef.current >= POLL_INTERVAL_MS) void refresh();
+        if (Date.now() - lastFetchAtRef.current >= interval) void refresh();
         loop();
       }
     };
 
-    void refresh();
+    void refresh(panelOpen);
     loop();
     document.addEventListener('visibilitychange', handleVisibility);
     return () => {
@@ -128,12 +160,13 @@ export function usePlatform(): PlatformState {
       if (timer !== null) window.clearTimeout(timer);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [refresh]);
+  }, [refresh, panelOpen]);
 
   const switchModel = useCallback(
     async (modelName: string) => {
       const result = await api.initModel({ model: modelName });
-      await refresh();
+      hasLoadedModelsRef.current = false;
+      await refresh(true);
       return result;
     },
     [refresh],

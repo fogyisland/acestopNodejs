@@ -242,7 +242,16 @@ export function mergeTaskState(
   };
 }
 
+/**
+ * 任务视图缓存：同一任务对象引用未变时直接复用上次构造的视图，
+ * 避免每次列表/轮询都重新映射所有 outputs。使用 WeakMap 不增加内存压力。
+ */
+const taskViewCache = new WeakMap<StoredTask, TaskView>();
+
 export function toTaskView(task: StoredTask): TaskView {
+  const cached = taskViewCache.get(task);
+  if (cached !== undefined) return cached;
+
   const outputs: TaskOutputView[] = task.outputs.map((output) => ({
     index: output.index,
     audioUrl: `/api/audio/${output.audioId}`,
@@ -257,7 +266,7 @@ export function toTaskView(task: StoredTask): TaskView {
     ditModel: output.ditModel,
   }));
 
-  return {
+  const view: TaskView = {
     taskId: task.taskId,
     status: task.status,
     createdAt: task.createdAt,
@@ -269,6 +278,8 @@ export function toTaskView(task: StoredTask): TaskView {
     outputs,
     error: task.error,
   };
+  taskViewCache.set(task, view);
+  return view;
 }
 
 export function toUnknownTaskView(taskId: string, now: number): TaskView {

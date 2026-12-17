@@ -159,8 +159,14 @@ export const api = {
     });
   },
 
-  listTasks(limit = 100, offset = 0): Promise<TaskListResponse> {
-    return requestJson<TaskListResponse>(`/api/tasks?limit=${limit}&offset=${offset}`);
+  listTasks(limit = 100, offset = 0, options: { summary?: boolean } = {}): Promise<TaskListResponse> {
+    const summary = options.summary === true ? '&summary=1' : '';
+    return requestJson<TaskListResponse>(`/api/tasks?limit=${limit}&offset=${offset}${summary}`);
+  },
+
+  /** 轻量摘要：空闲心跳用，只返回总数与最新更新时间 */
+  tasksSummary(): Promise<{ total: number; latestUpdatedAt: number; active: number }> {
+    return requestJson<{ total: number; latestUpdatedAt: number; active: number }>('/api/tasks/summary');
   },
 
   deleteTask(taskId: string): Promise<void> {

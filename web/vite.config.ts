@@ -36,6 +36,17 @@ export default defineConfig(({ mode }) => {
       outDir: 'dist',
       target: 'es2022',
       sourcemap: false,
+      rollupOptions: {
+        output: {
+          // 拆出稳定的第三方依赖与图标库：业务代码变更时浏览器缓存仍可复用
+          manualChunks(id) {
+            if (!id.includes('node_modules')) return undefined;
+            if (id.includes('lucide-react')) return 'icons';
+            if (id.includes('react-dom') || id.includes('/react/') || id.includes('scheduler')) return 'react-vendor';
+            return 'vendor';
+          },
+        },
+      },
     },
     test: {
       environment: 'node',

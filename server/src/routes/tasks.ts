@@ -83,6 +83,19 @@ function hasDurableChange(existing: StoredTask | undefined, merged: StoredTask):
   return outputsDiffer(existing.outputs, merged.outputs);
 }
 
+/** 列表摘要视图：保留展示需要的字段，裁掉歌词与 submitted lyrics 这类大文本（前端 summary=1 用） */
+function toSummaryTaskView(task: StoredTask): TaskView {
+  const view = toTaskView(task);
+  return {
+    ...view,
+    request: { ...view.request, lyrics: view.request.lyrics.length > 0 ? view.request.lyrics.slice(0, 120) : '' },
+    outputs: view.outputs.map((output) => ({
+      ...output,
+      lyrics: output.lyrics.length > 0 ? output.lyrics.slice(0, 120) : '',
+    })),
+  };
+}
+
 export function createTasksRouter(dependencies: TasksRouterDependencies): Router {
   const router = Router();
   const { backend, store, maxUploadBytes } = dependencies;
@@ -181,13 +194,26 @@ export function createTasksRouter(dependencies: TasksRouterDependencies): Router
     res.json({ tasks: views });
   });
 
-  // 历史列表（按创建时间倒序）
+  // 历史列表（按创建时间倒序）；summary=1 时裁剪长文本（歌词/描述），列表页用
   router.get('/', (req, res) => {
-    const { limit, offset } = parseWith(listTasksQuerySchema, req.query, '分页参数校验失败');
+    const { limit, offset, summary } = parseWith(listTasksQuerySchema, req.query, '分页参数校验失败');
     const { tasks, total } = store.list({ limit, offset });
     // 历史列表与总数会随页面轮询变化，避免客户端拿到过期缓存
     res.setHeader('Cache-Control', 'no-store');
-    res.json({ tasks: tasks.map(toTaskView), total, limit, offset });
+    const items = summary === '1' ? tasks.map(toSummaryTaskView) : tasks.map(toTaskView);
+    res.json({ tasks: items, total, limit, offset });
+  });
+
+  // 轻量摘要：空闲心跳用，只返回 total、最新任务时间戳和进行中数量（不携带任务正文）
+  router.get('/summary', (_req, res) => {
+    const counts = store.summary();
+    const latest = store.list({ limit: 1, offset: 0 }).tasks[0];
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      total: counts.total,
+      latestUpdatedAt: latest?.updatedAt ?? 0,
+      active: counts.queued + counts.running,
+    });
   });
 
   router.get('/:taskId', (req, res) => {

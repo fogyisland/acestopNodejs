@@ -19,7 +19,7 @@ interface ServicePanelProps {
   models: ModelsResponse | null;
   error: string | null;
   isLoading: boolean;
-  onRefresh: () => Promise<void>;
+  onRefresh: (forceDetails?: boolean) => Promise<void>;
   onSwitchModel: (modelName: string) => Promise<unknown>;
   /** 切换推理后端（python / cpp），完成后回调刷新状态 */
   onSwitchBackend: (backend: InferenceBackendKind) => Promise<void>;
@@ -104,7 +104,7 @@ export function ServicePanel({
           <div className="flex items-center gap-2">
             <Button
               variant="ghost"
-              onClick={() => void onRefresh()}
+              onClick={() => void onRefresh(true)}
               disabled={isLoading}
               className="px-2 py-1 text-xs"
               title="刷新服务状态"

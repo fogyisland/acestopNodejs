@@ -1,18 +1,48 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useMemo, useRef, useState } from 'react';
 import { api, type TaskFiles } from './api/client';
 import type { InferenceBackendKind, TaskView } from './api/types';
-import { CloudSettingsDialog } from './components/CloudSettingsDialog';
 import { CreatePanel } from './components/CreatePanel';
-import { ServicePanel } from './components/ServicePanel';
 import { TakesPanel } from './components/TakesPanel';
 import { TopBar } from './components/TopBar';
-import { TrainingPanel } from './components/TrainingPanel';
 import { StatusDot } from './components/ui/controls';
 import { usePlatform } from './hooks/usePlatform';
 import { isActiveTask, useTasks } from './hooks/useTasks';
 import { applyTaskRequest, DEFAULT_TASK_FORM, type TaskFormState } from './lib/taskForm';
 
+// 三个面板默认关闭：按需加载，减少首屏 JS 与初始化开销
+const ServicePanel = lazy(() => import('./components/ServicePanel').then((module) => ({ default: module.ServicePanel })));
+const TrainingPanel = lazy(() => import('./components/TrainingPanel').then((module) => ({ default: module.TrainingPanel })));
+const CloudSettingsDialog = lazy(() =>
+  import('./components/CloudSettingsDialog').then((module) => ({ default: module.CloudSettingsDialog })),
+);
+
 type MobileView = 'create' | 'takes';
+
+/** 页签键盘导航：←/→ 循环切换，Home/End 跳到首尾 */
+function handleTabKeyDown(
+  event: React.KeyboardEvent<HTMLDivElement>,
+  current: MobileView,
+  onChange: (next: MobileView) => void,
+): void {
+  const order: MobileView[] = ['create', 'takes'];
+  const index = order.indexOf(current);
+  if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+    event.preventDefault();
+    const step = event.key === 'ArrowRight' ? 1 : -1;
+    const next = order[(index + step + order.length) % order.length] ?? current;
+    onChange(next);
+    return;
+  }
+  if (event.key === 'Home') {
+    event.preventDefault();
+    onChange('create');
+    return;
+  }
+  if (event.key === 'End') {
+    event.preventDefault();
+    onChange('takes');
+  }
+}
 
 export function App() {
   const [form, setForm] = useState<TaskFormState>(DEFAULT_TASK_FORM);
@@ -23,7 +53,8 @@ export function App() {
   const formSectionRef = useRef<HTMLElement>(null);
   const takesSectionRef = useRef<HTMLElement>(null);
 
-  const platform = usePlatform();
+  const anyPanelOpen = isServiceOpen || isTrainingOpen || isSettingsOpen;
+  const platform = usePlatform({ panelOpen: anyPanelOpen });
   const {
     tasks,
     isLoading,
@@ -85,7 +116,7 @@ export function App() {
   const handleSwitchBackend = useCallback(
     async (backend: InferenceBackendKind): Promise<void> => {
       await api.switchBackend(backend);
-      await platformRefresh();
+      await platformRefresh(true);
     },
     [platformRefresh],
   );
@@ -96,7 +127,7 @@ export function App() {
   const closeService = useCallback(() => setIsServiceOpen(false), []);
   const closeTraining = useCallback(() => setIsTrainingOpen(false), []);
   const closeSettings = useCallback(() => setIsSettingsOpen(false), []);
-  const onSaved = useCallback(() => void platformRefresh(), [platformRefresh]);
+  const onSaved = useCallback(() => void platformRefresh(true), [platformRefresh]);
 
   return (
     <div className="min-h-dvh overflow-x-clip bg-ink text-silk">
@@ -124,17 +155,14 @@ export function App() {
         role="tablist"
         aria-label="移动端视图切换"
         className="grid grid-cols-2 gap-1 border-b border-line bg-ink px-4 py-1.5 lg:hidden"
-        onKeyDown={(event) => {
-          if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-          event.preventDefault();
-          setMobileView((previous) => (previous === 'create' ? 'takes' : 'create'));
-          window.requestAnimationFrame(() => {
-            const next = document.querySelector<HTMLButtonElement>(
-              `[role="tab"][aria-selected="true"]`,
-            );
-            next?.focus();
-          });
-        }}
+        onKeyDown={(event) =>
+          handleTabKeyDown(event, mobileView, (next) => {
+            setMobileView(next);
+            window.requestAnimationFrame(() => {
+              document.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]')?.focus();
+            });
+          })
+        }
       >
         <button
           type="button"
@@ -206,22 +234,30 @@ export function App() {
         </section>
       </main>
 
-      <ServicePanel
-        isOpen={isServiceOpen}
-        onClose={closeService}
-        health={platform.health}
-        stats={platform.stats}
-        models={platform.models}
-        error={platform.error}
-        isLoading={platform.isLoading}
-        onRefresh={platform.refresh}
-        onSwitchModel={platform.switchModel}
-        onSwitchBackend={handleSwitchBackend}
-      />
+      <Suspense fallback={null}>
+        {isServiceOpen && (
+          <ServicePanel
+            isOpen={isServiceOpen}
+            onClose={closeService}
+            health={platform.health}
+            stats={platform.stats}
+            models={platform.models}
+            error={platform.error}
+            isLoading={platform.isLoading}
+            onRefresh={platform.refresh}
+            onSwitchModel={platform.switchModel}
+            onSwitchBackend={handleSwitchBackend}
+          />
+        )}
 
-      <TrainingPanel isOpen={isTrainingOpen} onClose={closeTraining} backendKind={backendKind} />
+        {isTrainingOpen && (
+          <TrainingPanel isOpen={isTrainingOpen} onClose={closeTraining} backendKind={backendKind} />
+        )}
 
-      <CloudSettingsDialog isOpen={isSettingsOpen} onClose={closeSettings} onSaved={onSaved} />
+        {isSettingsOpen && (
+          <CloudSettingsDialog isOpen={isSettingsOpen} onClose={closeSettings} onSaved={onSaved} />
+        )}
+      </Suspense>
 
       {notice !== null && (
         <div

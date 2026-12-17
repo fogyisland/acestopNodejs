@@ -94,6 +94,8 @@ export function useTasks(): UseTasksResult {
   const removedIdsRef = useRef<Set<string>>(new Set());
   const isMountedRef = useRef(true);
   const noticeIdRef = useRef(0);
+  /** 上一次空闲心跳拿到的摘要签名，用于发现别处的新增/修改 */
+  const idleSignatureRef = useRef<string>('');
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -105,6 +107,8 @@ export function useTasks(): UseTasksResult {
   const commit = useCallback((next: TaskView[]) => {
     if (tasksEqual(tasksRef.current, next)) return;
     tasksRef.current = next;
+    // 本地变更后让下一次空闲心跳做一次最新对比，避免签名过期导致漏刷新
+    idleSignatureRef.current = '';
     setTasks(next);
   }, []);
 
@@ -120,6 +124,7 @@ export function useTasks(): UseTasksResult {
     try {
       const response = await api.listTasks(HISTORY_PAGE_SIZE, 0);
       if (!isMountedRef.current) return;
+      idleSignatureRef.current = '';
       commit(response.tasks.filter((task) => !removedIdsRef.current.has(task.taskId)));
       setError(null);
     } catch (caught) {
@@ -177,9 +182,15 @@ export function useTasks(): UseTasksResult {
 
     const pollIdle = async (): Promise<void> => {
       try {
+        // 空闲心跳只拿轻量摘要，发现变化才拉完整列表（避免每 15 秒传输全部任务正文）
+        const summary = await api.tasksSummary();
+        if (isCancelled) return;
+        const signature = `${summary.total}:${summary.latestUpdatedAt}`;
+        const previous = tasksRef.current;
+        if (idleSignatureRef.current === signature && previous.length === summary.total) return;
+        idleSignatureRef.current = signature;
         const response = await api.listTasks(HISTORY_PAGE_SIZE, 0);
         if (isCancelled) return;
-        const previous = tasksRef.current;
         const visible = response.tasks.filter((task) => !removedIdsRef.current.has(task.taskId));
         // 空闲时只接受“新出现或已变更”的任务（同引用不触发重渲染）
         commit(visible.length === previous.length && visible.every((task, index) => task === previous[index]) ? previous : visible);

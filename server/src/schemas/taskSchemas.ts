@@ -259,6 +259,8 @@ export const queryTasksSchema = z.object({
 export const listTasksQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(200).default(50),
   offset: z.coerce.number().int().min(0).default(0),
+  /** 只返回摘要（裁剪长文本），列表页可用 summary=1 降低传输体积 */
+  summary: z.enum(['0', '1']).optional(),
 });
 
 export const taskIdParamSchema = z.object({
