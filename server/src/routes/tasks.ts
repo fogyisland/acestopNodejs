@@ -43,11 +43,44 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+/** 输出是否发生变化：优先引用比较，其次结构比较，避免每轮轮询都 JSON.stringify */
+function outputsDiffer(existing: readonly StoredTask['outputs'][number][], merged: readonly StoredTask['outputs'][number][]): boolean {
+  if (existing === merged) return false;
+  if (existing.length !== merged.length) return true;
+  for (let index = 0; index < existing.length; index += 1) {
+    const left = existing[index];
+    const right = merged[index];
+    if (left === right) continue;
+    if (left === undefined || right === undefined) return true;
+    if (
+      left.index !== right.index ||
+      left.audioId !== right.audioId ||
+      left.audioPath !== right.audioPath ||
+      left.status !== right.status ||
+      left.createTime !== right.createTime ||
+      left.prompt !== right.prompt ||
+      left.lyrics !== right.lyrics ||
+      left.generationInfo !== right.generationInfo ||
+      left.seedValue !== right.seedValue ||
+      left.lmModel !== right.lmModel ||
+      left.ditModel !== right.ditModel ||
+      left.metas.bpm !== right.metas.bpm ||
+      left.metas.duration !== right.metas.duration ||
+      left.metas.genres !== right.metas.genres ||
+      left.metas.keyScale !== right.metas.keyScale ||
+      left.metas.timeSignature !== right.metas.timeSignature
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /** 状态、错误或输出发生变化时才落盘；仅进度变化时只更新内存，避免轮询时频繁写文件 */
 function hasDurableChange(existing: StoredTask | undefined, merged: StoredTask): boolean {
   if (existing === undefined) return true;
   if (existing.status !== merged.status || existing.error !== merged.error) return true;
-  return JSON.stringify(existing.outputs) !== JSON.stringify(merged.outputs);
+  return outputsDiffer(existing.outputs, merged.outputs);
 }
 
 export function createTasksRouter(dependencies: TasksRouterDependencies): Router {
@@ -152,6 +185,8 @@ export function createTasksRouter(dependencies: TasksRouterDependencies): Router
   router.get('/', (req, res) => {
     const { limit, offset } = parseWith(listTasksQuerySchema, req.query, '分页参数校验失败');
     const { tasks, total } = store.list({ limit, offset });
+    // 历史列表与总数会随页面轮询变化，避免客户端拿到过期缓存
+    res.setHeader('Cache-Control', 'no-store');
     res.json({ tasks: tasks.map(toTaskView), total, limit, offset });
   });
 

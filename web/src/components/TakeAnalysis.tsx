@@ -1,6 +1,8 @@
 import { useState } from 'react';
+import { Loader2 } from 'lucide-react';
 import { api, toErrorMessage } from '../api/client';
 import type { InferenceBackendKind } from '../api/types';
+import { downloadTextFile } from '../lib/download';
 import { Button } from './ui/controls';
 
 interface TakeAnalysisProps {
@@ -12,13 +14,7 @@ interface TakeAnalysisProps {
 }
 
 function downloadLrc(filename: string, content: string): void {
-  const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = filename;
-  anchor.click();
-  URL.revokeObjectURL(url);
+  downloadTextFile(filename, content, 'text/plain');
 }
 
 /** 单条结果的质量评分与 LRC 时间戳（需要推理服务提供评分接口） */
@@ -60,40 +56,46 @@ export function TakeAnalysis({ taskId, takeIndex, backendKind, hasLyrics }: Take
   };
 
   return (
-    <div className="mt-1.5 grid gap-1.5">
-      <div className="flex flex-wrap items-center gap-2">
+    <div className="mt-2 grid gap-1.5">
+      <div className="flex flex-wrap items-center gap-1.5">
         <Button
           variant="ghost"
-          className="px-2 py-1 text-xs"
+          className="min-h-8 px-2 py-1 text-[11px]"
           disabled={isBusy !== null || !hasLyrics}
           onClick={() => void handleScore()}
           title={hasLyrics ? '计算歌词与音频的对齐评分' : '没有歌词，无法评分'}
         >
+          {isBusy === 'score' && <Loader2 aria-hidden="true" className="size-3 animate-spin" />}
           {isBusy === 'score' ? '评分中…' : '评分'}
         </Button>
         <Button
           variant="ghost"
-          className="px-2 py-1 text-xs"
+          className="min-h-8 px-2 py-1 text-[11px]"
           disabled={isBusy !== null || !hasLyrics}
           onClick={() => void handleLrc()}
           title={hasLyrics ? '生成带时间轴的 LRC 歌词' : '没有歌词，无法生成 LRC'}
         >
+          {isBusy === 'lrc' && <Loader2 aria-hidden="true" className="size-3 animate-spin" />}
           {isBusy === 'lrc' ? '生成中…' : 'LRC'}
         </Button>
         {lrc !== null && lrc.includes('[') && (
           <Button
             variant="ghost"
-            className="px-2 py-1 text-xs"
+            className="min-h-8 px-2 py-1 text-[11px]"
             onClick={() => downloadLrc(`acestep-${taskId.slice(0, 8)}-take${takeIndex + 1}.lrc`, lrc)}
           >
             下载 .lrc
           </Button>
         )}
-        {score !== null && <span className="text-[11px] text-signal">{score}</span>}
+        {score !== null && (
+          <span className="inline-flex items-center rounded-sm border border-signal/30 bg-signal/10 px-1.5 py-0.5 font-mono text-[11px] text-signal">
+            {score}
+          </span>
+        )}
       </div>
 
       {lrc !== null && (
-        <pre className="max-h-40 overflow-auto whitespace-pre-wrap border border-line bg-ink px-2 py-1.5 font-mono text-[11px] leading-4 text-dim">
+        <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded-sm border border-line bg-ink px-2.5 py-2 font-mono text-[11px] leading-4 text-dim">
           {lrc}
         </pre>
       )}

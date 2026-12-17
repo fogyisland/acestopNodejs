@@ -181,7 +181,7 @@ uv sync --python 3.12
 uv run acestep-download --dir ../checkpoints     # 下载模型（约 10 GB）
 
 cp ../acestep-api.env .env                      # 配置模型、后端、端口
-uv run acestep-api                               # 监听 127.0.0.1:8001
+uv run --no-sync acestep-api                    # 监听 127.0.0.1:8001（--no-sync 跳过联网同步）
 ```
 
 用仓库自带的启动脚本：`powershell -ExecutionPolicy ByPass -File scripts\start-python-backend.ps1`（平台目录里）。
@@ -293,7 +293,7 @@ curl http://127.0.0.1:3001/upstream/v1/models
 # .env
 PYTHON_MANAGED=true
 PYTHON_COMMAND=uv
-PYTHON_ARGS=run acestep-api
+PYTHON_ARGS=run --no-sync acestep-api
 PYTHON_WORKDIR=.acestep-py/ACE-Step-1.5
 ```
 

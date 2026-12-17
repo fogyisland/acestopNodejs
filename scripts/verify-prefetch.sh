@@ -180,7 +180,7 @@ if [[ "$START_SERVICE" == "true" ]]; then
 
   log_file="${PREFETCH_DIR}/service-check.log"
   echo "     正在启动推理服务做端到端检查（端口 ${check_port}）…"
-  (cd "$REPO_DIR" && uv run acestep-api >"$log_file" 2>&1) &
+  (cd "$REPO_DIR" && uv run --no-sync acestep-api >"$log_file" 2>&1) &
   service_pid=$!
   healthy="false"
   deadline=$(( $(date +%s) + SERVICE_TIMEOUT ))

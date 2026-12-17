@@ -44,6 +44,9 @@ export interface PythonBackendOptions {
   manager?: PythonServiceManager | null;
 }
 
+const HEALTH_CACHE_TTL_MS = 2_000;
+const HEALTH_UNREACHABLE_CACHE_TTL_MS = 500;
+
 /** Python 推理服务（acestep-api）后端：任务由上游排队执行，网关只做代理与归一化 */
 export class PythonBackend implements InferenceBackend {
   readonly kind = 'python' as const;
@@ -61,6 +64,9 @@ export class PythonBackend implements InferenceBackend {
   private readonly store: TaskStore;
   private readonly logger: Logger;
   private readonly manager: PythonServiceManager | null;
+  /** 健康检查结果短缓存 + 并发合并：多个面板/轮询同时探测时只打一次上游 */
+  private healthCache: { result: BackendHealthResult; expiresAt: number } | null = null;
+  private healthInflight: Promise<BackendHealthResult> | null = null;
 
   constructor(options: PythonBackendOptions) {
     this.client = options.client;
@@ -92,6 +98,25 @@ export class PythonBackend implements InferenceBackend {
   }
 
   async checkHealth(timeoutMs?: number): Promise<BackendHealthResult> {
+    const cached = this.healthCache;
+    if (cached !== null && cached.expiresAt > Date.now()) return cached.result;
+    if (this.healthInflight !== null) return this.healthInflight;
+
+    const task = this.probeHealth(timeoutMs)
+      .then((result) => {
+        // 不可达时缓存很短：下次探测能及时恢复；可达时缓存 2 秒
+        const ttl = result.reachable ? HEALTH_CACHE_TTL_MS : HEALTH_UNREACHABLE_CACHE_TTL_MS;
+        this.healthCache = { result, expiresAt: Date.now() + ttl };
+        return result;
+      })
+      .finally(() => {
+        if (this.healthInflight === task) this.healthInflight = null;
+      });
+    this.healthInflight = task;
+    return task;
+  }
+
+  private async probeHealth(timeoutMs?: number): Promise<BackendHealthResult> {
     try {
       const health = await this.client.health({ timeoutMs });
       return {
@@ -277,6 +302,8 @@ export class PythonBackend implements InferenceBackend {
   }
 
   async close(): Promise<void> {
+    this.healthCache = null;
+    this.healthInflight = null;
     // 托管模式下结束 acestep-api 进程，释放显存
     await this.manager?.stop();
   }

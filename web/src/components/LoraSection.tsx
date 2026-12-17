@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type CSSProperties } from 'react';
 import { api, toErrorMessage } from '../api/client';
 import type { InferenceBackendKind, LoraStatus } from '../api/types';
 import { Button, SectionLabel, StatusDot, TextInput } from './ui/controls';
@@ -147,23 +147,33 @@ export function LoraSection({ backendKind }: LoraSectionProps) {
         </Button>
       </div>
 
-      <label className="grid gap-1.5 text-xs text-dim" htmlFor="lora-scale">
-        <span>强度：{status.scale.toFixed(2)}</span>
-        <input
-          id="lora-scale"
-          type="range"
-          min={0}
-          max={1}
-          step={0.05}
-          value={status.scale}
-          disabled={isBusy || !status.loaded}
-          onChange={(event) => {
-            const scale = Number(event.target.value);
-            void run(() => api.setLoraScale(scale), `强度已设为 ${scale.toFixed(2)}`);
-          }}
-          className="w-full accent-amber disabled:opacity-50"
-        />
-      </label>
+      <div className="rounded-sm border border-line bg-ink px-3 py-2.5">
+        <label className="grid gap-2 text-xs text-dim" htmlFor="lora-scale">
+          <span className="flex items-center justify-between">
+            <span>适配器强度</span>
+            <span className="font-mono text-silk">{status.scale.toFixed(2)}</span>
+          </span>
+          <input
+            id="lora-scale"
+            type="range"
+            min={0}
+            max={1}
+            step={0.05}
+            value={status.scale}
+            disabled={isBusy || !status.loaded}
+            onChange={(event) => {
+              const scale = Number(event.target.value);
+              void run(() => api.setLoraScale(scale), `强度已设为 ${scale.toFixed(2)}`);
+            }}
+            style={{ '--range-progress': `${Math.round(status.scale * 100)}%` } as CSSProperties}
+            className="h-4 w-full"
+          />
+          <span className="flex justify-between font-mono text-[10px] text-dim/70">
+            <span>0.00 关闭影响</span>
+            <span>1.00 完整权重</span>
+          </span>
+        </label>
+      </div>
 
       {status.adapters.length > 0 && (
         <div>

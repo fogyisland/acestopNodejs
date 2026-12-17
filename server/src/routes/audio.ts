@@ -1,4 +1,4 @@
-import { createReadStream, existsSync, statSync } from 'node:fs';
+import { createReadStream, statSync } from 'node:fs';
 import { extname } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -52,38 +52,83 @@ function buildContentDisposition(filename: string): string {
   return `attachment; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(filename)}`;
 }
 
-/** 本机是否还留着这份音频（C++ 后端生成的音频存在 data 目录里） */
-function findLocalAudio(audioPath: string): string | null {
-  if (!existsSync(audioPath)) return null;
+/** 本机是否还留着这份音频（C++ 后端生成的音频存在 data 目录里）；一次 stat 同时拿到大小与修改时间 */
+function findLocalAudio(audioPath: string): { path: string; size: number; mtimeMs: number } | null {
   try {
-    return statSync(audioPath).isFile() ? audioPath : null;
+    const fileStat = statSync(audioPath);
+    if (!fileStat.isFile()) return null;
+    return { path: audioPath, size: fileStat.size, mtimeMs: fileStat.mtimeMs };
   } catch {
     return null;
   }
 }
 
-/** 直接读本机文件，支持 Range（拖动播放要用） */
+/** 直接读本机文件，支持 Range、ETag 与 Last-Modified 条件请求（拖动播放、浏览器缓存都要用） */
 async function streamLocalAudio(
-  filePath: string,
+  file: { path: string; size: number; mtimeMs: number },
   range: string | undefined,
+  ifNoneMatch: string | undefined,
+  ifModifiedSince: string | undefined,
+  isHead: boolean,
   res: Parameters<Parameters<Router['get']>[1]>[1],
 ): Promise<void> {
-  const size = statSync(filePath).size;
+  const { path: filePath, size, mtimeMs } = file;
   const contentType = MIME_TYPES[extname(filePath).toLowerCase()] ?? 'application/octet-stream';
+  // 用大小 + 修改时间构造稳定 ETag，客户端拖动进度条时可走 304 免去重复传输
+  const etag = `W/"${size.toString(16)}-${Math.floor(mtimeMs).toString(16)}"`;
+  const lastModified = new Date(Math.floor(mtimeMs / 1000) * 1000).toUTCString();
 
   res.setHeader('Content-Type', contentType);
   res.setHeader('Accept-Ranges', 'bytes');
+  res.setHeader('Cache-Control', 'private, max-age=3600');
+  res.setHeader('ETag', etag);
+  res.setHeader('Last-Modified', lastModified);
+
+  // 条件请求：ETag 优先，其次 Last-Modified（只比较到秒精度）
+  const etagMatched = ifNoneMatch !== undefined && ifNoneMatch === etag;
+  const ifModifiedMs = ifModifiedSince === undefined ? null : Date.parse(ifModifiedSince);
+  const modifiedMatched =
+    ifNoneMatch === undefined &&
+    ifModifiedMs !== null &&
+    !Number.isNaN(ifModifiedMs) &&
+    ifModifiedMs >= Math.floor(mtimeMs / 1000) * 1000;
+  if (etagMatched || modifiedMatched) {
+    res.status(304).end();
+    return;
+  }
 
   const match = range?.match(/^bytes=(\d*)-(\d*)$/);
   if (match === null || match === undefined) {
     res.status(200);
     res.setHeader('Content-Length', String(size));
+    if (isHead) {
+      res.end();
+      return;
+    }
     await pipeline(createReadStream(filePath), res);
     return;
   }
 
-  const start = match[1] === '' ? 0 : Number(match[1]);
-  const end = match[2] === '' ? size - 1 : Math.min(Number(match[2]), size - 1);
+  const startText = match[1] ?? '';
+  const endText = match[2] ?? '';
+  let start: number;
+  let end: number;
+
+  if (startText === '' && endText === '') {
+    res.status(416);
+    res.setHeader('Content-Range', `bytes */${size}`);
+    res.end();
+    return;
+  } else if (startText === '') {
+    // 后缀范围：bytes=-N 表示最后 N 个字节
+    const suffixLength = Number(endText);
+    start = Math.max(0, size - suffixLength);
+    end = size - 1;
+  } else {
+    start = Number(startText);
+    end = endText === '' ? size - 1 : Math.min(Number(endText), size - 1);
+  }
+
   if (Number.isNaN(start) || Number.isNaN(end) || start > end || start >= size) {
     res.status(416);
     res.setHeader('Content-Range', `bytes */${size}`);
@@ -94,6 +139,10 @@ async function streamLocalAudio(
   res.status(206);
   res.setHeader('Content-Range', `bytes ${start}-${end}/${size}`);
   res.setHeader('Content-Length', String(end - start + 1));
+  if (isHead) {
+    res.end();
+    return;
+  }
   await pipeline(createReadStream(filePath, { start, end }), res);
 }
 
@@ -134,13 +183,23 @@ export function createAudioRouter(dependencies: AudioRouterDependencies): Router
       if (!res.writableFinished) abortController.abort();
     });
 
+    const isDownload = download === '1' || download === 'true';
+    const disposition = isDownload
+      ? buildContentDisposition(buildDownloadFilename(filename, audioPath))
+      : null;
+
     const localFile = findLocalAudio(audioPath);
     if (localFile !== null) {
-      await streamLocalAudio(localFile, req.headers.range, res);
-      res.setHeader('Cache-Control', 'private, max-age=3600');
-      if (download === '1' || download === 'true') {
-        res.setHeader('Content-Disposition', buildContentDisposition(buildDownloadFilename(filename, audioPath)));
-      }
+      // 响应头必须在开始写流之前设置，否则流式响应已提交，后续设置不会生效
+      if (disposition !== null) res.setHeader('Content-Disposition', disposition);
+      await streamLocalAudio(
+        localFile,
+        req.headers.range,
+        req.headers['if-none-match'],
+        req.headers['if-modified-since'],
+        req.method === 'HEAD',
+        res,
+      );
       return;
     }
 
@@ -155,11 +214,11 @@ export function createAudioRouter(dependencies: AudioRouterDependencies): Router
       if (value !== null) res.setHeader(header, value);
     }
     res.setHeader('Cache-Control', 'private, max-age=3600');
-    if (download === '1' || download === 'true') {
-      res.setHeader('Content-Disposition', buildContentDisposition(buildDownloadFilename(filename, audioPath)));
+    if (disposition !== null) {
+      res.setHeader('Content-Disposition', disposition);
     }
 
-    if (upstream.body === null) {
+    if (upstream.body === null || req.method === 'HEAD') {
       res.end();
       return;
     }

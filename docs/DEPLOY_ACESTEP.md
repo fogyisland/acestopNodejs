@@ -67,7 +67,7 @@ uv python install 3.12
 uv sync
 
 # 启动 REST API 服务（默认 http://127.0.0.1:8001）
-uv run acestep-api
+uv run --no-sync acestep-api
 ```
 
 也可以用仓库自带的启动脚本：`start_api_server.bat`（Windows）、`start_api_server.sh`（Linux）、`start_api_server_macos.sh`（macOS）。
@@ -105,7 +105,7 @@ powershell -ExecutionPolicy ByPass -File scripts\setup-python-backend.ps1
 
 ```powershell
 powershell -ExecutionPolicy ByPass -File scripts\start-python-backend.ps1
-# 或：cd .acestep-py/ACE-Step-1.5 && uv run acestep-api
+# 或：cd .acestep-py/ACE-Step-1.5 && uv run --no-sync acestep-api
 ```
 
 本机实测：8GB 显存的笔记本用 `acestep-v15-turbo` + `acestep-5Hz-lm-0.6B`（`ACESTEP_LM_BACKEND=pt`）。
@@ -259,10 +259,10 @@ powershell -ExecutionPolicy ByPass -File scripts\verify-prefetch.ps1 -Dir D:\pre
 | `ACESTEP_QUEUE_MAXSIZE` | `200` | 任务队列上限 |
 | `ACESTEP_DOWNLOAD_SOURCE` | `auto` | 模型下载源：`auto`、`huggingface`、`modelscope` |
 
-等价的命令行参数（`uv run acestep-api --help`）：
+等价的命令行参数（`uv run --no-sync acestep-api --help`）：
 
 ```bash
-uv run acestep-api --host 127.0.0.1 --port 8001 --api-key 你的密钥 --lm-model-path acestep-5Hz-lm-0.6B --init-llm
+uv run --no-sync acestep-api --host 127.0.0.1 --port 8001 --api-key 你的密钥 --lm-model-path acestep-5Hz-lm-0.6B --init-llm
 ```
 
 国内网络下载模型慢时，加上 `--download-source modelscope` 或设置 `ACESTEP_DOWNLOAD_SOURCE=modelscope`。

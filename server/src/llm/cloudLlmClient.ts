@@ -1,5 +1,6 @@
 import type { Logger } from 'pino';
 import { AppError } from '../errors.js';
+import { createTimeoutSignal } from '../utils/http.js';
 
 export interface CloudLlmOptions {
   /** OpenAI 兼容接口的基础地址，例如 https://api.deepseek.com/v1 */
@@ -56,6 +57,7 @@ export class CloudLlmClient {
     };
 
     let response: Response;
+    const timeout = createTimeoutSignal(this.timeoutMs);
     try {
       response = await this.fetchImpl(url, {
         method: 'POST',
@@ -64,11 +66,14 @@ export class CloudLlmClient {
           Authorization: `Bearer ${this.apiKey}`,
         },
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(this.timeoutMs),
+        signal: timeout.signal,
       });
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       throw new AppError(`调用云端模型失败（${this.model}）：${reason}`, 502, 'UPSTREAM_ERROR', { cause: error });
+    } finally {
+      // 响应头到达后清除定时器，避免默认的不可取消定时器残留
+      timeout.cancel();
     }
 
     if (!response.ok) {

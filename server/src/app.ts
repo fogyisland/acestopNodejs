@@ -8,6 +8,7 @@ import type { InferenceBackend } from './backends/types.js';
 import type { SwitchableBackend } from './backends/switchableBackend.js';
 import type { AppConfig } from './config.js';
 import { CloudLlmProvider } from './llm/cloudLlmProvider.js';
+import { compression } from './middleware/compress.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import { createApiRouter } from './routes/index.js';
 import { createBackendsRouter } from './routes/backends.js';
@@ -47,12 +48,25 @@ function mountWebClient(app: Express, config: AppConfig, logger: Logger): void {
     return;
   }
 
-  app.use(express.static(config.webDistDir, { index: false, maxAge: '1h' }));
+  app.use(
+    express.static(config.webDistDir, {
+      index: false,
+      maxAge: '1h',
+      // 带内容哈希的构建产物长期缓存；其余静态文件保持 1 小时
+      setHeaders: (res, filePath) => {
+        if (/[\\/]assets[\\/]/.test(filePath)) {
+          res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        }
+      },
+    }),
+  );
   app.use((req, res, next) => {
     if ((req.method !== 'GET' && req.method !== 'HEAD') || req.path.startsWith('/api')) {
       next();
       return;
     }
+    // index.html 不缓存，保证前端更新后立即生效
+    res.setHeader('Cache-Control', 'no-cache');
     res.sendFile(indexPath);
   });
 }
@@ -87,8 +101,14 @@ export function createApp(dependencies: AppDependencies): Express {
   app.use(
     pinoHttp({
       logger,
-      // 健康检查接口被前端定时轮询，不逐条记录请求日志
-      autoLogging: { ignore: (req) => req.url === '/api/health' || req.url === '/api/health/live' },
+      // 前端定时轮询的高频接口不逐条记录请求日志（健康检查、任务进度、平台统计）
+      autoLogging: {
+        ignore: (req) =>
+          req.url === '/api/health' ||
+          req.url === '/api/health/live' ||
+          req.url === '/api/tasks/query' ||
+          req.url === '/api/stats',
+      },
       customLogLevel: (_req, res, error) => {
         if (error !== undefined || res.statusCode >= 500) return 'error';
         if (res.statusCode >= 400) return 'warn';
@@ -110,6 +130,9 @@ export function createApp(dependencies: AppDependencies): Express {
 
   // 上游接口反向代理：必须挂在 express.json() 之前，请求体要原样流式转发
   app.use('/upstream', createUpstreamProxyRouter({ backend, logger }));
+
+  // JSON / 文本响应启用 gzip 压缩；音频流与 multipart 自动透传不压缩
+  app.use(compression());
 
   app.use(express.json({ limit: JSON_BODY_LIMIT }));
   app.use(express.urlencoded({ extended: false, limit: JSON_BODY_LIMIT }));

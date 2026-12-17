@@ -103,16 +103,25 @@ export class CppServerManager {
 
     this.isStopping = true;
     try {
+      // 进程已经退出：没有 exit 事件可等，直接返回
+      if (child.exitCode !== null || child.signalCode !== null) return;
       await new Promise<void>((resolve) => {
+        let isSettled = false;
+        const settle = (): void => {
+          if (isSettled) return;
+          isSettled = true;
+          clearTimeout(forceTimer);
+          resolve();
+        };
+        // 兜底：即使 taskkill 未能触发 exit 事件，也不能让平台关闭永远挂起
         const forceTimer = setTimeout(() => {
           this.options.logger.warn('C++ 推理进程未在限定时间内退出，强制结束');
           killProcessTree(child, 'SIGKILL');
+          settle();
         }, STOP_TIMEOUT_MS);
+        forceTimer.unref();
 
-        child.once('exit', () => {
-          clearTimeout(forceTimer);
-          resolve();
-        });
+        child.once('exit', settle);
         killProcessTree(child);
       });
     } finally {

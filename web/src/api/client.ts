@@ -64,6 +64,7 @@ async function requestJson<T>(path: string, init: RequestInit = {}): Promise<T> 
   try {
     response = await fetch(path, { ...init, headers: { Accept: 'application/json', ...init.headers } });
   } catch (error) {
+    if (init.signal?.aborted === true) throw error;
     console.warn('请求平台服务失败', { path, error });
     throw new ApiError('无法连接平台服务，请确认 Node 网关已启动', 0, 'NETWORK_ERROR', null);
   }
@@ -149,8 +150,13 @@ export const api = {
     });
   },
 
-  queryTasks(taskIds: string[]): Promise<QueryTasksResponse> {
-    return postJson<QueryTasksResponse>('/api/tasks/query', { taskIds });
+  queryTasks(taskIds: string[], signal?: AbortSignal): Promise<QueryTasksResponse> {
+    return requestJson<QueryTasksResponse>('/api/tasks/query', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ taskIds }),
+      signal,
+    });
   },
 
   listTasks(limit = 100, offset = 0): Promise<TaskListResponse> {

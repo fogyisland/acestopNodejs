@@ -1,7 +1,8 @@
+import { Eye, EyeOff, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { api, toErrorMessage } from '../api/client';
 import type { CloudSettingsView } from '../api/types';
-import { Button, TextInput } from './ui/controls';
+import { Button, Overlay, TextInput } from './ui/controls';
 
 interface CloudSettingsDialogProps {
   isOpen: boolean;
@@ -24,12 +25,9 @@ const PRESETS: Array<{ label: string; baseUrl: string; model: string }> = [
  * 密钥只保存在本机 data 目录的配置文件里，不会回传到界面。
  */
 export function CloudSettingsDialog({ isOpen, onClose, onSaved }: CloudSettingsDialogProps) {
-  const closeButtonRef = useRef<HTMLButtonElement>(null);
-  // onClose 每次渲染都是新函数，用 ref 兜住，避免 effect 反复重置表单
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
   const [baseUrl, setBaseUrl] = useState('');
   const [apiKey, setApiKey] = useState('');
+  const [showKey, setShowKey] = useState(false);
   const [model, setModel] = useState('');
   const [temperature, setTemperature] = useState('0.8');
   const [timeoutMs, setTimeoutMs] = useState('60000');
@@ -38,31 +36,29 @@ export function CloudSettingsDialog({ isOpen, onClose, onSaved }: CloudSettingsD
   const [message, setMessage] = useState<string | null>(null);
   const [isBusy, setIsBusy] = useState(false);
   const [isTesting, setIsTesting] = useState(false);
+  const requestIdRef = useRef(0);
 
   useEffect(() => {
     if (!isOpen) return;
-    closeButtonRef.current?.focus();
-
-    const handleKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') onCloseRef.current();
-    };
-    window.addEventListener('keydown', handleKeyDown);
+    const requestId = ++requestIdRef.current;
+    setError(null);
+    setMessage(null);
+    setShowKey(false);
 
     void api
       .cloudSettings()
       .then((loaded) => {
+        if (requestIdRef.current !== requestId) return;
         setView(loaded);
         setBaseUrl(loaded.baseUrl);
         setModel(loaded.model);
         setTemperature(String(loaded.temperature));
         setTimeoutMs(String(loaded.timeoutMs));
         setApiKey('');
-        setError(null);
       })
-      .catch((caught: unknown) => setError(toErrorMessage(caught)));
-
-    return () => window.removeEventListener('keydown', handleKeyDown);
-    // 只在打开时加载一次：onClose 用 ref 持有，避免父组件重渲染导致表单被重置
+      .catch((caught: unknown) => {
+        if (requestIdRef.current === requestId) setError(toErrorMessage(caught));
+      });
   }, [isOpen]);
 
   if (!isOpen) return null;
@@ -133,26 +129,19 @@ export function CloudSettingsDialog({ isOpen, onClose, onSaved }: CloudSettingsD
   };
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-ink/80 p-4" onClick={onClose}>
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="cloud-settings-title"
-        onClick={(event) => event.stopPropagation()}
-        className="max-h-[90dvh] w-full max-w-xl overflow-y-auto border border-line bg-panel p-5 shadow-xl"
-      >
+    <Overlay onClose={onClose} labelledBy="cloud-settings-title" variant="dialog" className="max-w-xl">
+      <div>
         <div className="flex items-center justify-between gap-4">
           <h2 id="cloud-settings-title" className="text-base font-semibold">
             云端模型设置
           </h2>
           <button
-            ref={closeButtonRef}
             type="button"
             onClick={onClose}
             aria-label="关闭设置"
-            className="rounded-sm px-2 py-1 text-xs text-dim hover:text-silk"
+            className="rounded-sm p-1.5 text-dim transition-colors hover:bg-panel-2 hover:text-silk"
           >
-            关闭
+            <X aria-hidden="true" className="size-4" />
           </button>
         </div>
 
@@ -162,20 +151,27 @@ export function CloudSettingsDialog({ isOpen, onClose, onSaved }: CloudSettingsD
         </p>
 
         <div className="mt-4 grid gap-3">
-          <div className="flex flex-wrap gap-2">
-            {PRESETS.map((preset) => (
-              <button
-                key={preset.label}
-                type="button"
-                onClick={() => {
-                  setBaseUrl(preset.baseUrl);
-                  setModel(preset.model);
-                }}
-                className="rounded-sm border border-line bg-ink px-2 py-1 text-[11px] text-dim hover:border-silk/40 hover:text-silk"
-              >
-                {preset.label}
-              </button>
-            ))}
+          <div className="flex flex-wrap gap-1.5">
+            {PRESETS.map((preset) => {
+              const active = baseUrl === preset.baseUrl;
+              return (
+                <button
+                  key={preset.label}
+                  type="button"
+                  onClick={() => {
+                    setBaseUrl(preset.baseUrl);
+                    setModel(preset.model);
+                  }}
+                  className={`rounded-sm border px-2.5 py-1 text-[11px] transition-colors ${
+                    active
+                      ? 'border-amber/60 bg-amber/10 text-amber'
+                      : 'border-line bg-ink text-dim hover:border-silk/40 hover:text-silk'
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              );
+            })}
           </div>
 
           <TextInput
@@ -185,14 +181,26 @@ export function CloudSettingsDialog({ isOpen, onClose, onSaved }: CloudSettingsD
             onChange={(event) => setBaseUrl(event.target.value)}
             hint="OpenAI 兼容接口的基础地址，需要带 /v1。"
           />
-          <TextInput
-            label="API Key"
-            type="password"
-            value={apiKey}
-            placeholder={view?.configured ? `已保存（${view.maskedKey}），留空表示不修改` : 'sk-...'}
-            onChange={(event) => setApiKey(event.target.value)}
-            hint="只保存在本机 data 目录的配置文件里。"
-          />
+          <div className="relative">
+            <TextInput
+              label="API Key"
+              type={showKey ? 'text' : 'password'}
+              value={apiKey}
+              placeholder={view?.configured ? `已保存（${view.maskedKey}），留空表示不修改` : 'sk-...'}
+              onChange={(event) => setApiKey(event.target.value)}
+              hint="只保存在本机 data 目录的配置文件里。"
+              className="pr-10"
+              autoComplete="off"
+            />
+            <button
+              type="button"
+              onClick={() => setShowKey((previous) => !previous)}
+              aria-label={showKey ? '隐藏密钥' : '显示密钥'}
+              className="absolute top-7 right-2 rounded-sm p-1 text-dim transition-colors hover:text-silk"
+            >
+              {showKey ? <EyeOff aria-hidden="true" className="size-4" /> : <Eye aria-hidden="true" className="size-4" />}
+            </button>
+          </div>
           <TextInput
             label="模型名"
             value={model}
@@ -222,36 +230,45 @@ export function CloudSettingsDialog({ isOpen, onClose, onSaved }: CloudSettingsD
         </div>
 
         {view !== null && (
-          <p className="mt-3 text-[11px] leading-4 text-dim">
-            当前状态：{view.configured ? `已配置密钥 ${view.maskedKey}` : '未配置密钥'}｜来源：
-            {view.source === 'ui' ? '界面保存' : '环境变量'}｜配置文件：{view.filePath}
-          </p>
+          <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-sm border border-line bg-ink px-3 py-2 text-[11px] leading-4 text-dim">
+            <span className="flex items-center gap-1.5">
+              <span
+                aria-hidden="true"
+                className={`size-1.5 rounded-full ${view.configured ? 'bg-signal' : 'bg-dim'}`}
+              />
+              {view.configured ? `已配置密钥 ${view.maskedKey}` : '未配置密钥'}
+            </span>
+            <span>来源：{view.source === 'ui' ? '界面保存' : '环境变量'}</span>
+            <span className="min-w-0 truncate font-mono" title={view.filePath}>
+              {view.filePath}
+            </span>
+          </div>
         )}
 
         {error !== null && (
-          <p role="alert" className="mt-3 text-sm text-rec">
+          <p role="alert" className="mt-3 rounded-sm border border-rec/40 bg-rec/10 px-3 py-2 text-sm text-rec">
             {error}
           </p>
         )}
         {message !== null && (
-          <p role="status" className="mt-3 text-sm text-signal">
+          <p role="status" className="mt-3 rounded-sm border border-signal/30 bg-signal/10 px-3 py-2 text-sm text-signal">
             {message}
           </p>
         )}
 
         <div className="mt-5 flex flex-wrap items-center justify-end gap-2">
-          <span className="mr-auto text-xs text-dim">写词与润色用这个模型</span>
+          <span className="mr-auto hidden text-xs text-dim sm:inline">写词与润色用这个模型</span>
           <Button variant="ghost" onClick={() => void handleClear()} disabled={isBusy || view?.source !== 'ui'}>
             清除界面配置
           </Button>
-          <Button variant="secondary" onClick={() => void handleTest()} disabled={isTesting || isBusy}>
+          <Button variant="secondary" onClick={() => void handleTest()} loading={isTesting} disabled={isBusy}>
             {isTesting ? '测试中…' : '测试连接'}
           </Button>
-          <Button variant="primary" onClick={() => void handleSave()} disabled={isBusy}>
+          <Button variant="primary" onClick={() => void handleSave()} loading={isBusy} disabled={isTesting}>
             {isBusy ? '保存中…' : '保存'}
           </Button>
         </div>
       </div>
-    </div>
+    </Overlay>
   );
 }

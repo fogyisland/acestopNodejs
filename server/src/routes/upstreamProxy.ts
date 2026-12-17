@@ -59,6 +59,7 @@ export function createUpstreamProxyRouter(dependencies: UpstreamProxyRouterDepen
     }
 
     const send = baseUrl.startsWith('https://') ? httpsRequest : request;
+    let isClientClosed = false;
     const upstream = send(
       target,
       { method: req.method, headers },
@@ -69,11 +70,16 @@ export function createUpstreamProxyRouter(dependencies: UpstreamProxyRouterDepen
           if (HOP_BY_HOP.has(key.toLowerCase())) continue;
           res.setHeader(key, value);
         }
+        upstreamResponse.on('error', () => {
+          // 上游响应流中断时结束客户端响应，避免挂起
+          if (!res.writableEnded) res.end();
+        });
         upstreamResponse.pipe(res);
       },
     );
 
     upstream.on('error', (error: Error) => {
+      if (isClientClosed) return;
       logger.warn({ err: error, target: target.pathname }, '代理上游请求失败');
       if (!res.headersSent) {
         res.status(502).json({
@@ -82,6 +88,18 @@ export function createUpstreamProxyRouter(dependencies: UpstreamProxyRouterDepen
         return;
       }
       res.end();
+    });
+
+    // 客户端提前断开（取消请求/关闭页面）时中止上游流，避免长时间占用连接
+    res.on('close', () => {
+      if (res.writableFinished) return;
+      isClientClosed = true;
+      upstream.destroy();
+      req.unpipe(upstream);
+    });
+    req.on('aborted', () => {
+      isClientClosed = true;
+      upstream.destroy();
     });
 
     // 请求体直接流式转发（不要提前解析，multipart 与大文件都要原样送达）

@@ -339,7 +339,7 @@ cat <<EOF
   配置文件          $REPO_DIR/.env
 
 启动：
-  cd $REPO_DIR && uv run acestep-api
+  cd $REPO_DIR && uv run --no-sync acestep-api
   （或用 scripts/start-python-backend.ps1）
 
 然后把平台 .env 里的 INFERENCE_BACKEND 设成 python，ACESTEP_BASE_URL 指向服务地址。

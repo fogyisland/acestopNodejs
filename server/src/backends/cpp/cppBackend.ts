@@ -70,6 +70,7 @@ const DEFAULT_BUSY_RETRY_DELAY_MS = 5_000;
 const HEALTH_TIMEOUT_MS = 5_000;
 const PROCESS_EXIT_WAIT_MS = 2_000;
 const PROCESS_EXIT_POLL_MS = 50;
+const PROPS_CACHE_TTL_MS = 3_000;
 
 function parseRangeHeader(header: string, total: number): RangeResult {
   const match = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
@@ -143,6 +144,9 @@ export class CppBackend implements InferenceBackend {
   private isPumping = false;
   private isClosing = false;
   private readonly recentDurations: number[] = [];
+  /** /props 结果缓存：推理进程配置在运行期间不变，健康检查与每次生成不必重复拉取 */
+  private propsCache: { value: AceServerProps; expiresAt: number } | null = null;
+  private propsInflight: Promise<AceServerProps> | null = null;
 
   constructor(options: CppBackendOptions) {
     this.client = options.client;
@@ -194,7 +198,7 @@ export class CppBackend implements InferenceBackend {
 
     try {
       await this.client.health(timeoutMs);
-      const props = await this.client.props();
+      const props = await this.getProps();
       return {
         reachable: true,
         backend: 'cpp',
@@ -219,7 +223,7 @@ export class CppBackend implements InferenceBackend {
   }
 
   async listModels(): Promise<BackendModels> {
-    const props = await this.client.props();
+    const props = await this.getProps();
     const ditName = basename(props.cli.dit);
     const lmName = basename(props.cli.lm);
 
@@ -267,7 +271,7 @@ export class CppBackend implements InferenceBackend {
   }
 
   async formatInput(input: FormatInputRequest): Promise<BackendFormatResult> {
-    const props = await this.client.props();
+    const props = await this.getProps();
 
     // 没有语言模型时退化成规则整理：只统一歌词段落结构，保留原始描述与元数据
     if (props.status.lm === 'disabled') {
@@ -324,7 +328,7 @@ export class CppBackend implements InferenceBackend {
   }
 
   async expandLyrics(input: LyricsRequest): Promise<LyricsExpansionResult> {
-    const props = await this.client.props();
+    const props = await this.getProps();
 
     if (props.status.lm === 'disabled') {
       const rule = expandLyricsWithRules({
@@ -515,7 +519,33 @@ export class CppBackend implements InferenceBackend {
 
   async close(): Promise<void> {
     this.isClosing = true;
+    this.propsCache = null;
+    this.propsInflight = null;
     await this.manager?.stop();
+  }
+
+  /** 读取服务配置；短时间缓存并合并在途请求，避免轮询健康检查时反复请求 /props */
+  private async getProps(): Promise<AceServerProps> {
+    const cached = this.propsCache;
+    if (cached !== null && cached.expiresAt > Date.now()) return cached.value;
+    if (this.propsInflight !== null) return this.propsInflight;
+
+    const promise = this.client
+      .props()
+      .then((value) => {
+        this.propsCache = { value, expiresAt: Date.now() + PROPS_CACHE_TTL_MS };
+        return value;
+      })
+      .catch((error: unknown) => {
+        // 进程可能重启过，失败时丢弃缓存，下次请求重新读取
+        this.propsCache = null;
+        throw error;
+      })
+      .finally(() => {
+        if (this.propsInflight === promise) this.propsInflight = null;
+      });
+    this.propsInflight = promise;
+    return promise;
   }
 
   private async recoverInterruptedTasks(): Promise<void> {
@@ -575,7 +605,7 @@ export class CppBackend implements InferenceBackend {
     try {
       if (this.manager !== null) await this.manager.ensureRunning();
 
-      const props = await this.client.props();
+      const props = await this.getProps();
       if (props.status.synth === 'disabled') {
         throw new AppError('C++ 推理服务未加载合成管线（需要 --embedding --dit --vae）', 503, 'UPSTREAM_ERROR');
       }

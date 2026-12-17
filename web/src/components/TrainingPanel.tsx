@@ -1,9 +1,9 @@
 import { X } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { api, toErrorMessage } from '../api/client';
 import type { InferenceBackendKind, PreprocessStatus, TrainingStatus } from '../api/types';
 import { formatSeconds } from '../lib/format';
-import { Button, SectionLabel, StatusDot, TextInput } from './ui/controls';
+import { Button, Overlay, SectionLabel, StatusDot, TextInput } from './ui/controls';
 
 interface TrainingPanelProps {
   isOpen: boolean;
@@ -16,10 +16,6 @@ const STATUS_POLL_MS = 3000;
 /** LoRA 训练面板：数据集 → 预处理 → 训练 → 导出（仅 Python 后端提供） */
 export function TrainingPanel({ isOpen, onClose, backendKind }: TrainingPanelProps) {
   const supported = backendKind === 'python';
-  const closeButtonRef = useRef<HTMLButtonElement>(null);
-  // onClose 每次渲染都是新函数，用 ref 兜住，避免 effect 反复触发
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
   const [isBusy, setIsBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -43,17 +39,6 @@ export function TrainingPanel({ isOpen, onClose, backendKind }: TrainingPanelPro
   const [exportPath, setExportPath] = useState('');
   const [trainingStatus, setTrainingStatus] = useState<TrainingStatus | null>(null);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    closeButtonRef.current?.focus();
-
-    const handleKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') onCloseRef.current();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen]);
-
   const refreshStatus = useCallback(async (): Promise<void> => {
     if (!supported) return;
     try {
@@ -64,11 +49,13 @@ export function TrainingPanel({ isOpen, onClose, backendKind }: TrainingPanelPro
     }
   }, [supported]);
 
-  // 面板打开时轮询训练状态
+  // 面板打开时轮询训练状态（页面隐藏时跳过）
   useEffect(() => {
     if (!isOpen || !supported) return;
     void refreshStatus();
-    const timer = window.setInterval(() => void refreshStatus(), STATUS_POLL_MS);
+    const timer = window.setInterval(() => {
+      if (!document.hidden) void refreshStatus();
+    }, STATUS_POLL_MS);
     return () => window.clearInterval(timer);
   }, [isOpen, supported, refreshStatus]);
 
@@ -88,25 +75,23 @@ export function TrainingPanel({ isOpen, onClose, backendKind }: TrainingPanelPro
 
   if (!isOpen) return null;
 
+  const preprocessPercent =
+    preprocessStatus !== null && preprocessStatus.total > 0
+      ? Math.min(100, Math.round((preprocessStatus.current / preprocessStatus.total) * 100))
+      : null;
+
   return (
-    <div className="fixed inset-0 z-30 flex justify-end bg-ink/70" onClick={onClose}>
-      <aside
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="training-panel-title"
-        onClick={(event) => event.stopPropagation()}
-        className="h-full w-full max-w-lg overflow-y-auto border-l border-line bg-panel p-5"
-      >
+    <Overlay onClose={onClose} labelledBy="training-panel-title" variant="drawer">
+      <aside>
         <div className="flex items-center justify-between gap-4">
           <h2 id="training-panel-title" className="text-base font-semibold">
             LoRA 训练
           </h2>
           <button
-            ref={closeButtonRef}
             type="button"
             onClick={onClose}
             aria-label="关闭训练面板"
-            className="rounded-sm p-1.5 text-dim hover:text-silk"
+            className="rounded-sm p-1.5 text-dim transition-colors hover:bg-panel-2 hover:text-silk"
           >
             <X aria-hidden="true" className="size-4" />
           </button>
@@ -122,7 +107,7 @@ export function TrainingPanel({ isOpen, onClose, backendKind }: TrainingPanelPro
         {supported && (
           <div className="mt-5 grid gap-6">
             <section className="grid gap-3">
-              <SectionLabel>数据集</SectionLabel>
+              <SectionLabel>1 · 数据集</SectionLabel>
               <TextInput
                 label="音频目录"
                 placeholder="/data/my_songs"
@@ -188,7 +173,7 @@ export function TrainingPanel({ isOpen, onClose, backendKind }: TrainingPanelPro
             </section>
 
             <section className="grid gap-3">
-              <SectionLabel>预处理</SectionLabel>
+              <SectionLabel>2 · 预处理</SectionLabel>
               <TextInput
                 label="张量输出目录"
                 placeholder="/data/tensors"
@@ -212,15 +197,26 @@ export function TrainingPanel({ isOpen, onClose, backendKind }: TrainingPanelPro
                 开始预处理
               </Button>
               {preprocessStatus !== null && (
-                <p className="text-xs text-dim">
-                  {preprocessStatus.status}｜{preprocessStatus.current}/{preprocessStatus.total}
-                  {preprocessStatus.error !== null ? `｜${preprocessStatus.error}` : ''}
-                </p>
+                <div className="rounded-sm border border-line bg-ink px-3 py-2 text-xs">
+                  <p className="flex items-center gap-2 text-silk">
+                    <StatusDot tone={preprocessStatus.error !== null ? 'error' : 'busy'} />
+                    {preprocessStatus.status}｜{preprocessStatus.current}/{preprocessStatus.total}
+                    {preprocessStatus.error !== null && <span className="text-rec">{preprocessStatus.error}</span>}
+                  </p>
+                  {preprocessPercent !== null && (
+                    <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-line">
+                      <div
+                        className="h-full rounded-full bg-amber transition-[width] duration-500"
+                        style={{ width: `${preprocessPercent}%` }}
+                      />
+                    </div>
+                  )}
+                </div>
               )}
             </section>
 
             <section className="grid gap-3">
-              <SectionLabel>训练</SectionLabel>
+              <SectionLabel>3 · 训练</SectionLabel>
               <TextInput
                 label="张量目录"
                 placeholder="/data/tensors"
@@ -288,7 +284,7 @@ export function TrainingPanel({ isOpen, onClose, backendKind }: TrainingPanelPro
             </section>
 
             <section className="grid gap-3">
-              <SectionLabel>导出</SectionLabel>
+              <SectionLabel>4 · 导出</SectionLabel>
               <TextInput
                 label="导出目录"
                 placeholder="/data/adapters/my_lora"
@@ -314,18 +310,18 @@ export function TrainingPanel({ isOpen, onClose, backendKind }: TrainingPanelPro
             </section>
 
             {message !== null && (
-              <p role="status" className="text-sm text-signal">
+              <p role="status" className="rounded-sm border border-signal/30 bg-signal/10 px-3 py-2 text-sm text-signal">
                 {message}
               </p>
             )}
             {error !== null && (
-              <p role="alert" className="text-sm text-rec">
+              <p role="alert" className="rounded-sm border border-rec/40 bg-rec/10 px-3 py-2 text-sm text-rec">
                 {error}
               </p>
             )}
           </div>
         )}
       </aside>
-    </div>
+    </Overlay>
   );
 }

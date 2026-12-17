@@ -96,16 +96,25 @@ export class PythonServiceManager {
 
     this.isStopping = true;
     try {
+      // 进程已经退出：没有 exit 事件可等，直接返回
+      if (child.exitCode !== null || child.signalCode !== null) return;
       await new Promise<void>((resolve) => {
+        let isSettled = false;
+        const settle = (): void => {
+          if (isSettled) return;
+          isSettled = true;
+          clearTimeout(forceTimer);
+          resolve();
+        };
+        // 兜底：即使 taskkill 未能触发 exit 事件，也不能让平台关闭永远挂起
         const forceTimer = setTimeout(() => {
           this.options.logger.warn('Python 推理服务未在限定时间内退出，强制结束');
           killProcessTree(child, 'SIGKILL');
+          settle();
         }, STOP_TIMEOUT_MS);
+        forceTimer.unref();
 
-        child.once('exit', () => {
-          clearTimeout(forceTimer);
-          resolve();
-        });
+        child.once('exit', settle);
         killProcessTree(child);
       });
     } finally {
@@ -123,11 +132,10 @@ export class PythonServiceManager {
 
     while (Date.now() < deadline) {
       if (!this.isRunning()) {
-        throw new AppError(
-          `Python 推理服务启动失败。最近输出：${this.getRecentOutput().slice(-5).join(' / ') || '（没有输出）'}`,
-          502,
-          'UPSTREAM_ERROR',
-        );
+        const recent = this.getRecentOutput().slice(-5).join(' / ') || '（没有输出）';
+        const message = `Python 推理服务启动失败。最近输出：${recent}`;
+        this.lastStartError = message;
+        throw new AppError(message, 502, 'UPSTREAM_ERROR');
       }
       if (await this.options.waitForHealth()) {
         this.ready = true;
@@ -138,7 +146,9 @@ export class PythonServiceManager {
     }
 
     await this.stop();
-    throw new AppError(`Python 推理服务在 ${this.options.readyTimeoutMs} 毫秒内没有就绪`, 504, 'UPSTREAM_TIMEOUT');
+    const timeoutMessage = `Python 推理服务在 ${this.options.readyTimeoutMs} 毫秒内没有就绪`;
+    this.lastStartError = timeoutMessage;
+    throw new AppError(timeoutMessage, 504, 'UPSTREAM_TIMEOUT');
   }
 
   /** 拉起进程并把输出接到日志，不等待健康检查 */
@@ -162,7 +172,7 @@ export class PythonServiceManager {
       windowsHide: true,
       // POSIX 下用独立进程组，才能在结束时连同孙进程一起收掉
       detached: process.platform !== 'win32',
-      env: { ...process.env, ...this.options.env },
+      env: { ...process.env, ...this.options.env, UV_NO_SYNC: '1' },
     });
     this.child = child;
 

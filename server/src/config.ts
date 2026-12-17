@@ -77,7 +77,7 @@ const envSchema = z
     // 切换到 C++ 后端时会把进程停掉，避免两个后端同时占用显存。
     PYTHON_MANAGED: optionalBoolean(false),
     PYTHON_COMMAND: z.preprocess(emptyToUndefined, z.string().min(1).default('uv')),
-    PYTHON_ARGS: z.preprocess(emptyToUndefined, z.string().default('run acestep-api')),
+    PYTHON_ARGS: z.preprocess(emptyToUndefined, z.string().default('run --no-sync acestep-api')),
     PYTHON_WORKDIR: z.preprocess(emptyToUndefined, z.string().min(1).default('.acestep-py/ACE-Step-1.5')),
     // 托管启动时给 uv 用的目录：装依赖时用的就是它，离线机器上 uv 也不需要再去默认缓存目录找包
     PYTHON_UV_CACHE_DIR: z.preprocess(emptyToUndefined, z.string().default('.acestep-py/uv-cache')),

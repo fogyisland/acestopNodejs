@@ -182,19 +182,32 @@ export function EditFields({ form, setField, files, onFilesChange, models, backe
 
       {taskType === 'complete' && (
         <fieldset>
-          <legend className="text-xs text-dim">要补全的音轨（可多选）</legend>
-          <div className="mt-1.5 grid grid-cols-2 gap-2 sm:grid-cols-3">
-            {TRACK_CLASSES.map((track) => (
-              <label key={track} className="flex items-center gap-2 text-sm text-silk">
-                <input
-                  type="checkbox"
-                  className="size-4 accent-amber"
-                  checked={form.trackClasses.includes(track)}
-                  onChange={(event) => toggleTrack(track, event.target.checked)}
-                />
-                {TRACK_LABELS[track] ?? track}
-              </label>
-            ))}
+          <legend className="text-xs font-medium text-dim">
+            要补全的音轨（可多选）
+            {form.trackClasses.length > 0 && (
+              <span className="ml-2 font-mono text-[11px] text-amber">已选 {form.trackClasses.length}</span>
+            )}
+          </legend>
+          <div className="mt-1.5 grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+            {TRACK_CLASSES.map((track) => {
+              const checked = form.trackClasses.includes(track);
+              return (
+                <label
+                  key={track}
+                  className={`flex cursor-pointer items-center gap-2 rounded-sm border px-2 py-1.5 text-sm transition-colors ${
+                    checked ? 'border-amber/50 bg-amber/10 text-silk' : 'border-line bg-ink text-dim hover:border-silk/25 hover:text-silk'
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    className="size-3.5 accent-amber"
+                    checked={checked}
+                    onChange={(event) => toggleTrack(track, event.target.checked)}
+                  />
+                  {TRACK_LABELS[track] ?? track}
+                </label>
+              );
+            })}
           </div>
         </fieldset>
       )}
@@ -213,7 +226,7 @@ export function EditFields({ form, setField, files, onFilesChange, models, backe
         <TextArea
           label="歌词（可选）"
           rows={4}
-          placeholder="[Verse 1]&#10;在这里填写歌词"
+          placeholder={'[Verse 1]\n在这里填写歌词'}
           value={form.lyrics}
           onChange={(event) => setField('lyrics', event.target.value)}
         />

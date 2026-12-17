@@ -123,6 +123,8 @@ async function main(): Promise<void> {
         process.exit(0);
       });
     });
+    // 浏览器轮询/长连接可能让空闲 keep-alive 连接拖住 close 回调，主动断开避免卡到强制退出
+    server.closeIdleConnections?.();
   };
 
   process.on('SIGINT', () => shutdown('SIGINT'));

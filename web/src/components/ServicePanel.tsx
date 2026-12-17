@@ -1,10 +1,10 @@
-import { X } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { RefreshCw, X } from 'lucide-react';
+import { useState } from 'react';
 import { toErrorMessage } from '../api/client';
 import type { InferenceBackendKind, ModelsResponse, PlatformHealth, StatsResponse } from '../api/types';
 import { formatSeconds } from '../lib/format';
 import { LoraSection } from './LoraSection';
-import { Button, SectionLabel, StatusDot } from './ui/controls';
+import { Button, Overlay, SectionLabel, Spinner, StatusDot } from './ui/controls';
 
 const BACKEND_LABELS: Record<InferenceBackendKind, string> = {
   python: 'Python（官方 acestep-api）',
@@ -47,26 +47,11 @@ export function ServicePanel({
   onSwitchModel,
   onSwitchBackend,
 }: ServicePanelProps) {
-  const closeButtonRef = useRef<HTMLButtonElement>(null);
-  // onClose 每次渲染都是新函数，用 ref 兜住，避免 effect 反复触发
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
   const [pendingModel, setPendingModel] = useState<string | null>(null);
   const [switchingModel, setSwitchingModel] = useState<string | null>(null);
   const [switchError, setSwitchError] = useState<string | null>(null);
   const [switchMessage, setSwitchMessage] = useState<string | null>(null);
   const [switchingBackend, setSwitchingBackend] = useState<InferenceBackendKind | null>(null);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    closeButtonRef.current?.focus();
-
-    const handleKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') onCloseRef.current();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen]);
 
   const handleConfirmSwitch = async (): Promise<void> => {
     if (pendingModel === null) return;
@@ -110,28 +95,28 @@ export function ServicePanel({
   };
 
   return (
-    <div className="fixed inset-0 z-30 flex justify-end bg-ink/70" onClick={onClose}>
-      <aside
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="service-panel-title"
-        onClick={(event) => event.stopPropagation()}
-        className="h-full w-full max-w-lg overflow-y-auto border-l border-line bg-panel p-5"
-      >
+    <Overlay onClose={onClose} labelledBy="service-panel-title" variant="drawer">
+      <aside className="grid gap-0">
         <div className="flex items-center justify-between gap-4">
           <h2 id="service-panel-title" className="text-base font-semibold">
             服务
           </h2>
           <div className="flex items-center gap-2">
-            <Button variant="ghost" onClick={() => void onRefresh()} disabled={isLoading} className="px-2 py-1 text-xs">
-              {isLoading ? '刷新中…' : '刷新'}
+            <Button
+              variant="ghost"
+              onClick={() => void onRefresh()}
+              disabled={isLoading}
+              className="px-2 py-1 text-xs"
+              title="刷新服务状态"
+            >
+              {isLoading ? <Spinner className="size-3" /> : <RefreshCw aria-hidden="true" className="size-3" />}
+              刷新
             </Button>
             <button
-              ref={closeButtonRef}
               type="button"
               onClick={onClose}
               aria-label="关闭服务面板"
-              className="rounded-sm p-1.5 text-dim hover:text-silk"
+              className="rounded-sm p-1.5 text-dim transition-colors hover:bg-panel-2 hover:text-silk"
             >
               <X aria-hidden="true" className="size-4" />
             </button>
@@ -143,7 +128,7 @@ export function ServicePanel({
           {upstream === undefined && <p className="text-sm text-dim">正在检测…</p>}
 
           {upstream?.reachable === true && (
-            <dl className="grid grid-cols-2 gap-x-4 gap-y-2">
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-sm border border-line bg-ink p-3">
               <div>
                 <dt className="text-[11px] text-dim">状态</dt>
                 <dd className="flex items-center gap-2 text-xs text-silk">
@@ -194,7 +179,7 @@ export function ServicePanel({
           {stats === null ? (
             <p className="text-sm text-dim">暂无数据</p>
           ) : (
-            <dl className="grid grid-cols-3 gap-x-4 gap-y-2 sm:grid-cols-5">
+            <dl className="grid grid-cols-3 gap-3 sm:grid-cols-5">
               <Readout label="排队" value={String(stats.jobs.queued ?? 0)} />
               <Readout label="生成中" value={String(stats.jobs.running ?? 0)} />
               <Readout label="成功" value={String(stats.jobs.succeeded ?? 0)} />
@@ -214,7 +199,7 @@ export function ServicePanel({
           {models !== null && models.models.length > 0 && (
             <ul className="grid gap-2">
               {models.models.map((model) => (
-                <li key={model.name} className="border border-line bg-ink p-3">
+                <li key={model.name} className={`rounded-sm border p-3 ${model.isLoaded ? 'border-signal/30 bg-ink' : 'border-line bg-ink'}`}>
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <p className="flex items-center gap-2 font-mono text-sm text-silk">
@@ -301,7 +286,7 @@ export function ServicePanel({
 
         <section className="mt-6 grid gap-3">
           <SectionLabel>推理后端</SectionLabel>
-          <div className="border border-line bg-ink px-3 py-2">
+          <div className="rounded-sm border border-line bg-ink px-3 py-2.5">
             <p className="flex items-center gap-2 text-xs text-silk">
               <StatusDot tone={upstream?.reachable === true ? 'ok' : 'error'} />
               当前：{BACKEND_LABELS[currentBackend]}
@@ -310,10 +295,11 @@ export function ServicePanel({
               切换会先停掉当前推理进程再加载另一个，显存只会被一个后端占用，通常需要 10–60 秒。
               生成中的任务不会被中断，请等任务结束再切。
             </p>
-            <div className="mt-2 flex flex-wrap items-center gap-2">
+            <div className="mt-2.5 flex flex-wrap items-center gap-2">
               <Button
                 variant="secondary"
-                className="px-2 py-1 text-xs"
+                className="px-2.5 py-1 text-xs"
+                loading={switchingBackend !== null}
                 disabled={switchingBackend !== null}
                 onClick={() => void handleSwitchBackend()}
               >
@@ -337,6 +323,6 @@ export function ServicePanel({
 
         <LoraSection backendKind={upstream?.backend ?? 'python'} />
       </aside>
-    </div>
+    </Overlay>
   );
 }

@@ -54,7 +54,7 @@ async function fetchJson(url, headers = {}) {
       console.error('请确认 ace-server 已启动，并检查 CPP_SERVER_HOST / CPP_SERVER_PORT。');
       console.error('部署步骤见 docs/DEPLOY_ACESTEP_CPP.md。');
     } else {
-      console.error('请确认已启动 acestep-api（uv run acestep-api 或 start_api_server.bat）。');
+      console.error('请确认已启动 acestep-api（uv run --no-sync acestep-api 或 start_api_server.bat）。');
       console.error('部署步骤见 docs/DEPLOY_ACESTEP.md。');
     }
     process.exit(1);

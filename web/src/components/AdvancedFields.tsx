@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import type { ModelInfo } from '../api/types';
 import type { TaskFormState } from '../lib/taskForm';
 import { Collapsible, SelectInput, TextInput, Toggle } from './ui/controls';
@@ -8,8 +9,23 @@ interface AdvancedFieldsProps {
   models: ModelInfo[];
 }
 
+/** 高级面板实际读取的字段：其余字段变化（如描述、歌词输入）不触发本组件重渲染 */
+const ADVANCED_KEYS: ReadonlyArray<keyof TaskFormState> = [
+  'model', 'inferenceSteps', 'guidanceScale', 'shift', 'inferMethod', 'useRandomSeed', 'seed',
+  'timesteps', 'useAdg', 'cfgIntervalStart', 'cfgIntervalEnd', 'lmModelPath', 'lmBackend',
+  'lmTemperature', 'lmCfgScale', 'lmTopK', 'lmTopP', 'lmRepetitionPenalty', 'useCotCaption',
+  'useCotLanguage', 'constrainedDecoding', 'allowLmBatch',
+];
+
+function sameAdvancedForm(left: TaskFormState, right: TaskFormState): boolean {
+  for (const key of ADVANCED_KEYS) {
+    if (left[key] !== right[key]) return false;
+  }
+  return true;
+}
+
 /** 高级参数：模型与采样、DiT 高级项、5Hz 语言模型。默认折叠，避免干扰常规使用 */
-export function AdvancedFields({ form, setField, models }: AdvancedFieldsProps) {
+function AdvancedFieldsInner({ form, setField, models }: AdvancedFieldsProps) {
   const modelOptions = [
     { value: '', label: '默认模型' },
     ...models.map((model) => ({
@@ -225,3 +241,9 @@ export function AdvancedFields({ form, setField, models }: AdvancedFieldsProps) 
     </div>
   );
 }
+
+export const AdvancedFields = memo(AdvancedFieldsInner, (previous, next) =>
+  previous.models === next.models &&
+  previous.setField === next.setField &&
+  sameAdvancedForm(previous.form, next.form),
+);

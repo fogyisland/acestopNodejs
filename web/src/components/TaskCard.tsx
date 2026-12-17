@@ -3,6 +3,8 @@ import { formatClock, formatPercent } from '../lib/format';
 import { TakeAnalysis } from './TakeAnalysis';
 import { TakePlayer } from './TakePlayer';
 import { Button, StatusDot, type StatusTone } from './ui/controls';
+import { memo } from 'react';
+import { Copy, RotateCcw, Trash2 } from 'lucide-react';
 
 const STATUS_META: Record<TaskStatus, { label: string; tone: StatusTone }> = {
   queued: { label: '排队中', tone: 'idle' },
@@ -16,6 +18,10 @@ const STAGE_LABELS: Record<string, string> = {
   running: '正在生成',
   succeeded: '已完成',
   failed: '已失败',
+  starting: '正在准备',
+  lm: '语言模型规划',
+  synth: '正在合成音频',
+  saving: '正在保存',
 };
 
 const TASK_TYPE_LABELS: Record<string, string> = {
@@ -60,37 +66,84 @@ function SummaryItem({ label, value, mono = false }: SummaryItemProps) {
 
 interface TaskCardProps {
   task: TaskView;
-  onRemove: () => void;
-  onReuse: () => void;
+  onRemove: (taskId: string) => void;
+  onReuse: (task: TaskView) => void;
   backendKind: InferenceBackendKind;
+  isSelected?: boolean;
+  onToggleSelect?: (taskId: string) => void;
 }
 
-/** 一条任务：状态、进度、生成结果与请求详情 */
-export function TaskCard({ task, onRemove, onReuse, backendKind }: TaskCardProps) {
+/** 一条任务：状态、进度、生成结果与请求详情；可勾选以批量操作 */
+function TaskCardInner({
+  task,
+  onRemove,
+  onReuse,
+  backendKind,
+  isSelected = false,
+  onToggleSelect,
+}: TaskCardProps) {
+  const handleRemove = () => onRemove(task.taskId);
+  const handleReuse = () => onReuse(task);
+  const handleToggle = () => onToggleSelect?.(task.taskId);
   const meta = STATUS_META[task.status];
   const isActive = task.status === 'queued' || task.status === 'running';
   const progressPercent = Math.round(Math.min(1, Math.max(0, task.progress ?? 0)) * 100);
   const audioFormat = task.request.audioFormat ?? 'mp3';
   const { request } = task;
+  const title = getTitle(task);
 
   return (
-    <article className="border border-line bg-panel">
+    <article
+      className={`border bg-panel transition-colors ${
+        isSelected
+          ? 'border-amber/70 shadow-[inset_2px_0_0_var(--color-amber)]'
+          : isActive
+            ? 'border-amber/40 shadow-[inset_2px_0_0_var(--color-amber)]'
+            : 'border-line hover:border-silk/20'
+      }`}
+    >
       <header className="flex flex-wrap items-start gap-x-4 gap-y-2 border-b border-line px-4 py-3">
-        <div className="flex min-w-0 flex-1 items-start gap-2.5">
-          <StatusDot tone={meta.tone} className="mt-1.5" />
+        <div className="flex min-w-0 flex-1 basis-48 items-start gap-2.5">
+          {onToggleSelect !== undefined && (
+            <label
+              className={`mt-0.5 inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-sm border transition-colors ${
+                isSelected ? 'border-amber bg-amber' : 'border-line bg-ink hover:border-silk/40'
+              }`}
+              title={isSelected ? '取消选择' : '选择此任务'}
+            >
+              <input
+                type="checkbox"
+                checked={isSelected}
+                onChange={handleToggle}
+                aria-label={`选择任务 ${title}`}
+                className={`size-3.5 cursor-pointer ${isSelected ? 'accent-ink' : 'accent-amber'}`}
+              />
+            </label>
+          )}
+          <StatusDot tone={meta.tone} className={`mt-1.5 ${isActive ? 'animate-pulse' : ''}`} />
           <div className="min-w-0">
-            <h3 className="truncate text-sm font-medium">{getTitle(task)}</h3>
-            <p className="mt-0.5 flex gap-3 text-xs text-dim">
+            <h3 className="truncate text-sm font-medium" title={title}>
+              {title}
+            </h3>
+            <p className="mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-dim">
               <span>{meta.label}</span>
               <time dateTime={new Date(task.createdAt).toISOString()}>{formatClock(task.createdAt)}</time>
+              {task.outputs.length > 0 && <span className="font-mono">{task.outputs.length} 条结果</span>}
             </p>
           </div>
         </div>
-        <div className="flex items-center gap-1">
-          <Button variant="ghost" onClick={onReuse} className="px-2 py-1 text-xs">
+        <div className="flex flex-wrap items-center gap-0.5 max-sm:w-full max-sm:justify-end">
+          <Button variant="ghost" onClick={handleReuse} className="min-h-8 px-2 py-1 text-xs" title="把这条任务的参数载入左侧表单">
+            <RotateCcw aria-hidden="true" className="size-3.5" />
             复用参数
           </Button>
-          <Button variant="danger" onClick={onRemove} className="px-2 py-1 text-xs">
+          <Button
+            variant="danger"
+            onClick={handleRemove}
+            className="min-h-8 px-2 py-1 text-xs"
+            aria-label={`删除任务 ${title}`}
+          >
+            <Trash2 aria-hidden="true" className="size-3.5" />
             删除
           </Button>
         </div>
@@ -101,7 +154,7 @@ export function TaskCard({ task, onRemove, onReuse, backendKind }: TaskCardProps
           <div>
             <div className="flex items-center justify-between gap-3 text-xs text-dim">
               <span>{formatStage(task)}</span>
-              <span className="font-mono">{formatPercent(task.progress)}</span>
+              <span className="font-mono tabular-nums text-amber">{formatPercent(task.progress)}</span>
             </div>
             <div
               role="progressbar"
@@ -109,17 +162,26 @@ export function TaskCard({ task, onRemove, onReuse, backendKind }: TaskCardProps
               aria-valuemin={0}
               aria-valuemax={100}
               aria-valuenow={progressPercent}
-              className="mt-1.5 h-1 w-full bg-line"
+              className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-line"
             >
-              <div className="h-full bg-amber transition-[width]" style={{ width: `${progressPercent}%` }} />
+              <div
+                className="h-full rounded-full bg-amber transition-[width] duration-500 ease-out"
+                style={{ width: `${Math.max(progressPercent, 2)}%` }}
+              />
             </div>
           </div>
         )}
 
         {task.status === 'failed' && (
-          <p role="alert" className="text-sm text-rec">
-            {task.error ?? '生成失败，推理服务未返回错误详情'}
-          </p>
+          <div className="flex items-start gap-2 rounded-sm border border-rec/30 bg-rec/5 px-3 py-2">
+            <p role="alert" className="text-sm leading-6 text-rec">
+              {task.error ?? '生成失败，推理服务未返回错误详情'}
+            </p>
+            <Button variant="ghost" className="ml-auto min-h-8 shrink-0 px-2 py-1 text-xs" onClick={handleReuse}>
+              <Copy aria-hidden="true" className="size-3.5" />
+              复用参数
+            </Button>
+          </div>
         )}
 
         {task.status === 'succeeded' &&
@@ -145,8 +207,11 @@ export function TaskCard({ task, onRemove, onReuse, backendKind }: TaskCardProps
             <p className="text-sm text-dim">任务已完成，但推理服务没有返回音频文件。</p>
           ))}
 
-        <details className="mt-3 text-xs text-dim">
-          <summary className="cursor-pointer hover:text-silk">请求详情</summary>
+        <details className="group mt-3 text-xs text-dim">
+          <summary className="inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-sm px-1.5 py-1 hover:text-silk">
+            <span className="transition-transform group-open:rotate-90">›</span>
+            请求详情
+          </summary>
           <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-4">
             <SummaryItem label="方式" value={TASK_TYPE_LABELS[request.taskType] ?? request.taskType} />
             <SummaryItem label="模型" value={request.model.length > 0 ? request.model : '默认'} mono />
@@ -164,7 +229,7 @@ export function TaskCard({ task, onRemove, onReuse, backendKind }: TaskCardProps
           {request.lyrics.length > 0 && (
             <div className="mt-3">
               <p className="text-[11px] text-dim">提交的歌词</p>
-              <pre className="mt-0.5 whitespace-pre-wrap font-sans text-sm leading-6 text-silk/90">
+              <pre className="mt-0.5 max-h-48 overflow-y-auto whitespace-pre-wrap font-sans text-sm leading-6 text-silk/90">
                 {request.lyrics}
               </pre>
             </div>
@@ -174,3 +239,5 @@ export function TaskCard({ task, onRemove, onReuse, backendKind }: TaskCardProps
     </article>
   );
 }
+
+export const TaskCard = memo(TaskCardInner);

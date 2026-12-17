@@ -56,7 +56,7 @@ git apply /path/to/patches/acestep-api-session-artifacts.patch
 ### 4. 重启 acestep-api
 
 ```bash
-uv run acestep-api
+uv run --no-sync acestep-api
 ```
 
 ## 验证

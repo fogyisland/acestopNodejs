@@ -59,4 +59,5 @@ $env:UV_PYTHON_PREFERENCE = 'only-managed'
 
 Set-Location $repo
 Write-Host "启动 acestep-api（默认 http://127.0.0.1:8001，Ctrl+C 停止）… 用 uv：$uv" -ForegroundColor Green
-& $uv run acestep-api
+# --no-sync：依赖已由 setup-python-backend 装好，避免启动时联网重解析
+& $uv run --no-sync acestep-api
